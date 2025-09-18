@@ -517,6 +517,9 @@ switch ($action) {
         // the filenames in upload answer type
         $uploadAnswerFileNames = $_REQUEST['uploadChoice'] ?? [];
 
+        // Flag answer (1 = confident, 2 = uncertain/ragu-ragu)
+        $flag_answer = isset($_REQUEST['flag_answer']) ? (int) $_REQUEST['flag_answer'] : 1;
+
         // There is a reminder?
         $remind_list = !empty($_REQUEST['remind_list']) ? array_keys($_REQUEST['remind_list']) : [];
 
@@ -961,6 +964,27 @@ switch ($action) {
 
             // Adding the new score.
             $total_score += $result['score'];
+
+            // Update flag_answer in track_e_attempt table
+            if (isset($flag_answer) && $flag_answer > 0) {
+                $TBL_TRACK_ATTEMPT = Database::get_main_table(TABLE_STATISTIC_TRACK_E_ATTEMPT);
+                $user_id = api_get_user_id();
+                $course_id = api_get_course_int_id();
+                $session_id = api_get_session_id();
+                
+                $updateSql = "UPDATE $TBL_TRACK_ATTEMPT 
+                             SET flag_answer = ".intval($flag_answer)." 
+                             WHERE c_id = ".intval($course_id)." 
+                               AND session_id = ".intval($session_id)." 
+                               AND exe_id = ".intval($exeId)." 
+                               AND user_id = ".intval($user_id)." 
+                               AND question_id = ".intval($my_question_id);
+                Database::query($updateSql);
+                
+                if ($debug) {
+                    error_log("Updated flag_answer to $flag_answer for question $my_question_id");
+                }
+            }
 
             if ($debug) {
                 error_log("total_score: $total_score ");

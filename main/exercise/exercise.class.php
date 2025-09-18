@@ -3595,7 +3595,7 @@ class Exercise
         $class .= ' question-validate-btn';
         if ($this->type == ONE_PER_PAGE) {
             if ($questionNum != 1 && $this->showPreviousButton()) {
-                $prev_question = $questionNum - 2;
+                $prev_question = $questionNum - 1;
                 $showPreview = true;
                 if (!empty($myRemindList) && $isReviewingAnswers) {
                     $beforeId = null;
@@ -3650,6 +3650,8 @@ class Exercise
                 $name = 'save_now';
                 if ($endTest && api_get_configuration_value('quiz_check_all_answers_before_end_test')) {
                     $name = 'check_answers';
+                } elseif ($endTest) {
+                    $attributes['data-url'] = 'end_test';
                 }
                 $buttonList[] = Display::button(
                     $name,
