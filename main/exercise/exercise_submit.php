@@ -1,3 +1,39 @@
+<script>
+	function ubahFlag(n)
+	{
+		document.getElementById('flag').value=n;	
+		if(document.getElementById('checkin').value=='')
+            		document.getElementById('checkin').value=1;
+	}
+
+    // Function to update flag status based on uncertainty checkbox
+    // Do NOT recolor the current (blue) navigation item immediately.
+    // The flag color will be applied when moving to another question (during save_now navigation).
+    function updateFlagStatus(questionId) {
+        // Intentionally left without UI changes to avoid overriding the active blue state.
+        // The save_now call on navigation will read the checkbox and color the previous question accordingly.
+    }
+
+    // Function to update navigation flag colors (expects question number, 1-based)
+    function updateNavigationFlag(questionNum, flagValue) {
+        var navigationElement = document.getElementById('num_' + questionNum);
+
+        if (navigationElement) {
+            // Reset to confident answer color first
+            navigationElement.style.backgroundColor = '#28a745'; // Green for confident
+
+            // If uncertainty is checked, change to orange
+            if (flagValue === 2) {
+                navigationElement.style.backgroundColor = '#FF6600'; // Orange for uncertainty
+            }
+
+            // Ensure black text and border
+            navigationElement.style.color = '#000000';
+            navigationElement.style.border = '2px solid #000000';
+        }
+    }
+</script>
+
 <?php
 
 /* For licensing terms, see /license.txt */
@@ -71,6 +107,12 @@ $htmlHeadXtra[] = '<link rel="stylesheet" href="'.api_get_path(WEB_LIBRARY_JS_PA
 $htmlHeadXtra[] = '<script src="'.api_get_path(WEB_LIBRARY_JS_PATH).'hotspot/js/hotspot.js"></script>';
 $htmlHeadXtra[] = '<script src="'.api_get_path(WEB_LIBRARY_JS_PATH).'annotation/js/annotation.js"></script>';
 $htmlHeadXtra[] = api_get_jquery_libraries_js(['jquery-ui', 'jquery-upload']);
+$htmlHeadXtra[] = '<style>
+.tablerow:hover {
+    box-shadow: 0 0 15px #0056b3;
+    transform: scale(1.05);
+}
+</style>';
 if (api_get_configuration_value('quiz_prevent_copy_paste')) {
     $htmlHeadXtra[] = '<script src="'.api_get_path(WEB_LIBRARY_JS_PATH).'jquery.nocopypaste.js"></script>';
 }
@@ -881,7 +923,9 @@ if (is_null($current_question)) {
         $current_question = $objExercise->getPositionInCompressedQuestionList($latestQuestionId);
     }
 } else {
-    $current_question++;
+    if ($formSent) {
+        $current_question++;
+    }
 }
 
 if ($question_count != 0) {
@@ -1376,9 +1420,16 @@ echo '<script>
             var
                 $this = $(this),
                 questionId = parseInt($this.data(\'question\')) || 0,
-                urlExtra = $this.data(\'url\') || null;
+                urlExtra = $this.data(\'url\') || null,
+                clicked_num;
 
-            save_now(questionId, urlExtra);
+            if (urlExtra === "end_test") {
+                clicked_num = undefined;
+            } else {
+                clicked_num = '.$current_question.';
+            }
+
+            save_now(questionId, urlExtra, clicked_num);
         });
 
         $(\'button[name="validate_all"]\').on(\'touchstart click\', function (e) {
@@ -1401,12 +1452,12 @@ echo '<script>
     function previous_question_and_save(previous_question_id, question_id_to_save) {
         var url = "exercise_submit.php?'.$params.'&num="+previous_question_id;
         //Save the current question
-        save_now(question_id_to_save, url);
+        save_now(question_id_to_save, url, '.$current_question.');
     }
 
     function save_question_list(question_list) {
         $.each(question_list, function(key, question_id) {
-            save_now(question_id, null);
+            save_now(question_id, null, undefined);
         });
 
         var url = "";
@@ -1425,7 +1476,7 @@ echo '<script>
         window.location = "'.$script_php.'?'.$params.'";
     }
 
-    function save_now(question_id, url_extra) {
+    function save_now(question_id, url_extra, clicked_num) {
         // 1. Normal choice inputs
         var my_choice = $(\'*[name*="choice[\'+question_id+\']"]\').serialize();
 
@@ -1440,6 +1491,14 @@ echo '<script>
 
         // 5. upload answer files
         var uploadAnswerFiles = $(\'*[name*="uploadChoice[\'+question_id+\'][]"]\').serialize();
+
+        // 6. uncertainty flag (ragu-ragu)
+        var uncertaintyFlag = \'\';
+        var uncertaintyCheckbox = document.getElementById(\'uncertainty_\' + question_id);
+        if (uncertaintyCheckbox) {
+            var flagValue = uncertaintyCheckbox.checked ? 2 : 1;
+            uncertaintyFlag = \'flag_answer=\' + flagValue;
+        }
 
         // Checking CkEditor
         if (question_id) {
@@ -1464,6 +1523,7 @@ echo '<script>
         dataparam += remind_list ? ("&" + remind_list) : "";
         dataparam += my_choiceDc ? ("&" + my_choiceDc) : "";
         dataparam += uploadAnswerFiles ? ("&" + uploadAnswerFiles) : "";
+        dataparam += uncertaintyFlag ? ("&" + uncertaintyFlag) : "";
 
         $("#save_for_now_"+question_id).html(\''.$loading.'\');
         $.ajax({
@@ -1471,31 +1531,46 @@ echo '<script>
             url: "'.api_get_path(WEB_AJAX_PATH).'exercise.ajax.php?'.api_get_cidreq().'&a=save_exercise_by_now",
             data: dataparam,
             success: function(return_value) {
-                if (return_value.ok) {
+                    if (return_value.ok) {
                     $("#save_for_now_"+question_id).html(\''.
                     Display::return_icon('save.png', get_lang('Saved'), [], ICON_SIZE_SMALL).'\');
+                    // Only recolor when navigating (url_extra is a URL). Avoid overwriting the active blue state on the current question.
+                    if (typeof clicked_num !== "undefined" && url_extra && url_extra !== "check_answers") {
+                        // Update flag color for the previous question number (clicked_num)
+                        var uncertaintyCheckbox = document.getElementById(\'uncertainty_\' + question_id);
+                        var flagValue = uncertaintyCheckbox && uncertaintyCheckbox.checked ? 2 : 1;
+                        var backgroundColor = flagValue === 2 ? "#FF6600" : "#28a745"; // Orange for uncertain, Green for confident
+                        $("#num_"+clicked_num).css("background-color", backgroundColor);
+                        $("#num_"+clicked_num).css("color", "#000000");
+                        $("#num_"+clicked_num).css("border", "2px solid #000000");
+                    }
                 } else if (return_value.error) {
                     $("#save_for_now_"+question_id).html(\''.
                         Display::return_icon('error.png', get_lang('Error'), [], ICON_SIZE_SMALL).'\');
                 } else if (return_value.type == "one_per_page") {
                     var url = "";
-                    if ('.$reminder.' == 1 ) {
-                        url = "exercise_reminder.php?'.$params.'&num='.$current_question.'";
-                    } else if ('.$reminder.' == 2 ) {
-                        url = "exercise_submit.php?'.$params.'&num='.$current_question.
-                            '&remind_question_id='.$remind_question_id.'&reminder=2";
-                    } else {
-                        url = "exercise_submit.php?'.$params.'&num='.$current_question.
-                            '&remind_question_id='.$remind_question_id.'";
-                    }
-
-                    // If last question in category send to exercise_question_reminder.php
-                    if ('.$isLastQuestionInCategory.' > 0 ) {
-                        url = "exercise_question_reminder.php?'.$params.'&num='.($current_question - 1).'&category_id='.$isLastQuestionInCategory.'";
-                    }
-
                     if (url_extra) {
                         url = url_extra;
+                    } else {
+                        if ('.$reminder.' == 1 ) {
+                            url = "exercise_reminder.php?'.$params.'&num=" + ('.$current_question.' + 1);
+                        } else if ('.$reminder.' == 2 ) {
+                            url = "exercise_submit.php?'.$params.'&num=" + ('.$current_question.' + 1) + "&remind_question_id='.$remind_question_id.'&reminder=2";
+                        } else {
+                            var next_num = '.$current_question.' + 1;
+                            var question_count = '.$question_count.';
+                            if (next_num > question_count) {
+                                window.location = "exercise_result.php?'.$params.'";
+                                return true;
+                            } else {
+                                url = "exercise_submit.php?'.$params.'&num=" + next_num + "&remind_question_id='.$remind_question_id.'";
+                            }
+                        }
+
+                        // If last question in category send to exercise_question_reminder.php
+                        if ('.$isLastQuestionInCategory.' > 0 ) {
+                            url = "exercise_question_reminder.php?'.$params.'&num='.($current_question - 1).'&category_id='.$isLastQuestionInCategory.'";
+                        }
                     }
 
                     $("#save_for_now_"+question_id).html(\''.
@@ -1532,13 +1607,16 @@ echo '<script>
                                 click: function() {
                                     $(this).attr("disabled", "disabled");
                                     continueTest.attr("disabled", "disabled");
-                                    save_now(questionId, urlExtra);
+                                    save_now(questionId, urlExtra, undefined);
                                     $("#global-modal .modal-body").html("<span style=\"text-align:center\">'.addslashes($loading).addslashes(get_lang('Loading')).'</span>");
                                 }
                             }).addClass("btn btn-primary").appendTo("#global-modal .modal-body .btn-group");
                         });
                         $("#global-modal").modal("show");
 
+                        return true;
+                    } else if ("end_test" === url_extra) {
+                        window.location = "exercise_result.php?'.$params.'";
                         return true;
                     }
                     // window.quizTimeEnding will be reset in exercise.class.php
@@ -1621,6 +1699,7 @@ echo '<script>
     window.quizTimeEnding = false;
 </script>';
 
+echo '<div style="float: left; width: 70%;">';
 echo '<form id="exercise_form" method="post" action="'.
         api_get_self().'?'.api_get_cidreq().'&reminder='.$reminder.
         '&autocomplete=off&exerciseId='.$exerciseId.'" name="frm_exercise">
@@ -1832,6 +1911,53 @@ foreach ($questionList as $questionId) {
             ['class' => 'exercise_save_now_button']
         );
     }
+
+    // Checkbox ragu-ragu (uncertainty)
+    // Check current flag_answer value for this question
+    $currentFlagAnswer = 1; // Default to confident
+    if (!empty($exe_id)) {
+        $TBL_TRACK_ATTEMPT = Database::get_main_table(TABLE_STATISTIC_TRACK_E_ATTEMPT);
+        $user_id = api_get_user_id();
+        $course_id = api_get_course_int_id();
+        $session_id = api_get_session_id();
+        
+        $sql = "SELECT flag_answer 
+                FROM $TBL_TRACK_ATTEMPT 
+                WHERE c_id = ".intval($course_id)." 
+                  AND session_id = ".intval($session_id)." 
+                  AND exe_id = ".intval($exe_id)." 
+                  AND user_id = ".intval($user_id)."
+                  AND question_id = ".intval($questionId);
+        $result = Database::query($sql);
+        if (Database::num_rows($result) > 0) {
+            $row = Database::fetch_assoc($result);
+            $currentFlagAnswer = $row['flag_answer'];
+        }
+    }
+    
+    $uncertainty_attributes = ['id' => 'uncertainty_'.$questionId, 'onchange' => 'updateFlagStatus('.$questionId.')'];
+    if ($currentFlagAnswer == 2) {
+        $uncertainty_attributes['checked'] = 'checked';
+    }
+    
+    $uncertainty_checkbox_div = Display::tag(
+        'label',
+        Display::input(
+            'checkbox',
+            'uncertainty['.$questionId.']',
+            '',
+            $uncertainty_attributes
+        ).'<span style="color: #FF6600; font-weight: bold;">Ragu-ragu</span>',
+        [
+            'class' => 'checkbox',
+            'for' => 'uncertainty_'.$questionId,
+            'style' => 'margin-top: 10px;'
+        ]
+    );
+    $exerciseActions .= Display::div(
+        $uncertainty_checkbox_div,
+        ['class' => 'exercise_save_now_button']
+    );
     echo Display::div($exerciseActions, ['class' => 'form-actions']);
     echo '</div>';
 
@@ -1859,6 +1985,106 @@ if ($objExercise->type == ALL_ON_ONE_PAGE) {
     echo '<br>';
 }
 echo '</form>';
+echo '</div>'; 
+
+// =============================================================
+// AWAL BLOK KODE NAVIGASI SOAL
+// =============================================================
+if ($objExercise->type == ONE_PER_PAGE) {
+
+    // Menentukan layout untuk mobile atau desktop
+    $useragent = $_SERVER['HTTP_USER_AGENT'];
+    if (preg_match('/(android|bb\d+|meego).+mobile|avantgo|bada\/|blackberry|blazer|compal|elaine|fennec|hiptop|iemobile|ip(hone|od)|iris|kindle|lge |maemo|midp|mmp|netfront|opera m(ob|in)i|palm( os)?|phone|p(ixi|re)\/|plucker|pocket|psp|series(4|6)0|symbian|treo|up\.(browser|link)|vodafone|wap|windows (ce|phone)|xda|xiino/i', $useragent) || preg_match('/1207|6310|6590|3gso|4thp|50[1-6]i|770s|802s|a wa|abac|ac(er|oo|s\-)|ai(ko|rn)|al(av|ca|co)|amoi|an(ex|ny|yw)|aptu|ar(ch|go)|as(te|us)|attw|au(di|\-m|r |s )|avan|be(ck|ll|nq)|bi(lb|rd)|bl(ac|az)|br(e|v)w|bumb|bw\-(n|u)|c55\/|capi|ccwa|cdm\-|cell|chtm|cldc|cmd\-|co(mp|nd)|craw|da(it|ll|ng)|dbte|dc\-s|devi|dica|dmob|do(c|p)o|ds(12|\-d)|el(49|ai)|em(l2|ul)|er(ic|k0)|esl8|ez([4-7]0|os|wa|ze)|fetc|fly(\-|_)|g1 u|g560|gene|gf\-5|g\-mo|go(\.w|od)|gr(ad|un)|haie|hcit|hd\-(m|p|t)|hei\-|hi(pt|ta)|hp( i|ip)|hs\-c|ht(c(\-| |_|a|g|p|s|t)|tp)|hu(aw|tc)|i\-(20|go|ma)|i230|iac( |\-|\/)|ibro|idea|ig01|ikom|im1k|inno|ipaq|iris|ja(t|v)a|jbro|jemu|jigs|kddi|keji|kgt( |\/)|klon|kpt |kwc\-|kyo(c|k)|le(no|xi)|lg( g|\/(k|l|u)|50|54|\-[a-w])|libw|lynx|m1\-w|m3ga|m50\/|ma(te|ui|xo)|mc(01|21|ca)|m\-cr|me(rc|ri)|mi(o8|oa|ts)|mmef|mo(01|02|bi|de|do|t(\-| |o|v)|zz)|mt(50|p1|v )|mwbp|mywa|n10[0-2]|n20[2-3]|n30(0|2)|n50(0|2|5)|n7(0(0|1)|10)|ne((c|m)\-|on|tf|wf|wg|wt)|nok(6|i)|nzph|o2im|op(ti|wv)|oran|owg1|p800|pan(a|d|t)|pdxg|pg(13|\-([1-8]|c))|phil|pire|pl(ay|uc)|pn\-2|po(ck|rt|se)|prox|psio|pt\-g|qa\-a|qc(07|12|21|32|60|\-[2-7]|i\-)|qtek|r380|r600|raks|rim9|ro(ve|zo)|s55\/|sa(ge|ma|mm|ms|ny|va)|sc(01|h\-|oo|p\-)|sdk\/|se(c(\-|0|1)|47|mc|nd|ri)|sgh\-|shar|sie(\-|m)|sk\-0|sl(45|id)|sm(al|ar|b3|it|t5)|so(ft|ny)|sp(01|h\-|v\-|v )|sy(01|mb)|t2(18|50)|t6(00|10|18)|ta(gt|lk)|tcl\-|tdg\-|tel(i|m)|tim\-|t\-mo|to(pl|sh)|ts(70|m\-|m3|m5)|tx\-9|up(\.b|g1|si)|utst|v400|v750|veri|vi(rg|te)|vk(40|5[0-3]|\-v)|vm40|voda|vulc|vx(52|53|60|61|70|80|81|83|85|98)|w3c(\-| )|webc|whit|wi(g |nc|nw)|wmlb|wonu|x700|yas\-|your|zeto|zte\-/i', substr($useragent, 0, 4))) {
+        // Jika mobile, navigasi tidak di-float
+        $floatDiv = 'none';
+        $widthDiv = 'width:100%; margin-top: 20px;';
+    } else {
+        // Jika desktop, navigasi di kanan
+        $floatDiv = 'left';
+        $widthDiv = 'width:28%;';
+    }
+
+    // Membuka div untuk kolom navigasi
+    echo '<div style="float:'.$floatDiv.';'.$widthDiv.'padding-left:20px;">';
+
+    // Normalisasi indeks: jadikan daftar ID soal berindeks 0..n-1
+    $questionIds = array_values($questionList);
+    $jmlSoal = count($questionIds);
+    $questionIdAktif = isset($questionIds[$current_question - 1]) ? $questionIds[$current_question - 1] : null;
+
+    // Get flag_answer values from database for all questions
+    $flagAnswerValues = [];
+    if (!empty($exe_id)) {
+        $TBL_TRACK_ATTEMPT = Database::get_main_table(TABLE_STATISTIC_TRACK_E_ATTEMPT);
+        $user_id = api_get_user_id();
+        $course_id = api_get_course_int_id();
+        $session_id = api_get_session_id();
+        
+        $sql = "SELECT question_id, flag_answer, answer 
+                FROM $TBL_TRACK_ATTEMPT 
+                WHERE c_id = ".intval($course_id)." 
+                  AND session_id = ".intval($session_id)." 
+                  AND exe_id = ".intval($exe_id)." 
+                  AND user_id = ".intval($user_id);
+        $result = Database::query($sql);
+        while ($row = Database::fetch_assoc($result)) {
+            $flagAnswerValues[$row['question_id']] = [
+                'flag_answer' => $row['flag_answer'],
+                'answered' => !empty($row['answer']) && $row['answer'] != '0'
+            ];
+        }
+    }
+
+    // Looping untuk membuat tombol navigasi
+    for ($i = 1; $i <= $jmlSoal; $i++) {
+        $idSoalSaatIni = $questionIds[$i - 1];
+        
+        // Determine background color based on flag system
+        $flagAnswer = isset($flagAnswerValues[$idSoalSaatIni]) ? $flagAnswerValues[$idSoalSaatIni]['flag_answer'] : 1;
+        $isAnswered = isset($flagAnswerValues[$idSoalSaatIni]) && $flagAnswerValues[$idSoalSaatIni]['answered'];
+        if ($flagAnswer == 2) {
+            $bgcolor = '#FF6600'; // Orange, walaupun belum dijawab
+        } elseif ($isAnswered) {
+            $bgcolor = '#28a745'; // Green
+        } else {
+            $bgcolor = '#FFFFFF'; // White
+        }
+
+        // Cek apakah ini soal yang sedang aktif
+        if ($idSoalSaatIni == $questionIdAktif) {
+            $bgcolor = '#007bff'; // Blue for active question
+            $hover = 'box-shadow: 0 0 20px #000; border: 2px solid #000;';
+        } else {
+            $hover = 'border: 2px solid #000;'; // Black border for all
+        }
+        
+        $textColor = '#000000'; // Black text for all
+
+    // Membuat link dan tombol
+    // Simpan soal AKTIF saat ini ($questionIdAktif), lalu pindah ke nomor ($i)
+    echo '<a href="#" onclick="save_now('.$questionIdAktif.', \'exercise_submit.php?'.$params.'&num='.$i.'&remind_question_id='.$remind_question_id.'\', '.$current_question.'); return false;" >
+                <div class="tablerow" id="num_'.$i.'"  
+                     style="margin-top:5px; margin-left:5px; float:left; width:50px; height: 35px; line-height: 35px; text-align:center; background-color:'.$bgcolor.'; cursor:pointer; color:'.$textColor.'; font-size:14pt; border-radius: 5px; '.$hover.'" >'
+                     .$i.
+                '</div>
+              </a>';
+    }
+
+    // Menampilkan legenda
+    echo '<div style="clear:both; margin-top: 15px; padding-left: 5px;">';
+    echo '<span style="font-size:14px; color:#666666; display:block; margin-top:20px;">Keterangan:</span><br/>';
+    echo '<span style="background-color:#FFFFFF; font-size:14px; padding: 5px 10px; border-radius: 3px; border: 1px solid #000;">&nbsp;&nbsp;</span>&nbsp;<span style="color:#666666; font-size:14px;">Belum Dijawab</span><br/><br/>';
+    echo '<span style="background-color:#007bff; font-size:14px; padding: 5px 10px; border-radius: 3px; border: 1px solid #000;">&nbsp;&nbsp;</span>&nbsp;<span style="color:#666666; font-size:14px;">Soal Aktif</span><br/><br/>';
+    echo '<span style="background-color:#28a745; font-size:14px; padding: 5px 10px; border-radius: 3px; border: 1px solid #000;">&nbsp;&nbsp;</span>&nbsp;<span style="color:#666666; font-size:14px;">Dijawab Yakin</span><br/><br/>';
+    echo '<span style="background-color:#FF6600; font-size:14px; padding: 5px 10px; border-radius: 3px; border: 1px solid #000;">&nbsp;&nbsp;</span>&nbsp;<span style="color:#666666; font-size:14px;">Ragu-ragu</span><br/>';
+    echo '</div>'; // Tutup div legenda
+
+    echo '</div>'; // Menutup div kolom navigasi
+}
+
+// =============================================================
+// AKHIR BLOK KODE NAVIGASI SOAL
+// =============================================================
 
 if (!in_array($origin, ['learnpath', 'embeddable', 'iframe'])) {
     // So we are not in learnpath tool
