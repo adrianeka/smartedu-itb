@@ -47,5 +47,3 @@
 {% block menu %}
 {% include 'layout/menu.tpl'|get_template %}
 {% endblock %}
-
-{% include 'layout/course_navigation.tpl'|get_template %}

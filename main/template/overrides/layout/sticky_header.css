@@ -1,0 +1,212 @@
+ /* Main header container - make it sticky */
+#cm-header {
+    position: sticky;
+    top: 0;
+    z-index: 1030; /* Higher than Bootstrap's default z-index */
+    background-color: #fff;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    transition: box-shadow 0.3s ease;
+    width: 100%;
+}
+
+/* Ensure the header has proper background when sticky */
+#cm-header.sticky-active {
+    box-shadow: 0 4px 8px rgba(0,0,0,0.15);
+}
+
+/* Topbar (admin toolbar) styles */
+#toolbar-admin {
+    position: relative;
+    z-index: 1;
+}
+
+/* Navigation menu styles */
+.navbar.navbar-default {
+    margin-bottom: 0;
+    border-radius: 0;
+    border: none;
+    background-color: #2C5B8E;
+}
+
+/* Logo container */
+.logo {
+    margin: 10px 0;
+}
+
+/* Ensure proper spacing for main content when header is sticky */
+#main {
+    position: relative;
+}
+
+/* Content container spacing */
+#cm-content {
+    padding-top: 20px;
+}
+
+/* Mobile-specific adjustments */
+@media (max-width: 768px) {
+    #cm-header {
+        position: sticky;
+        top: 0;
+        z-index: 1030;
+        width: 100%;
+        background-color: #fff;
+    }
+
+    /* Adjust navbar for mobile */
+    .navbar.navbar-default {
+        margin-bottom: 0;
+        background-color: #2C5B8E;
+    }
+
+    /* Mobile menu button positioning */
+    .navbar-header .navbar-toggle {
+        margin-top: 8px;
+        margin-bottom: 8px;
+        border: 1px solid rgba(255,255,255,0.3);
+    }
+
+    .navbar-header .navbar-toggle .icon-bar {
+        background-color: #fff;
+    }
+
+    /* Ensure collapsed menu appears above content */
+    .navbar-collapse {
+        border-top: none;
+        box-shadow: none;
+        background-color: #2C5B8E;
+    }
+
+    .navbar-collapse.in {
+        background-color: #2C5B8E;
+    }
+
+    /* Adjust content padding for mobile */
+    #cm-content {
+        padding-top: 15px;
+    }
+
+    /* Mobile navbar links */
+    .navbar-nav .open .dropdown-menu {
+        background-color: #2C5B8E;
+        border: none;
+    }
+
+    .navbar-nav .open .dropdown-menu > li > a {
+        color: #fff;
+        padding: 10px 15px;
+    }
+
+    .navbar-nav .open .dropdown-menu > li > a:hover {
+        background-color: rgba(255,255,255,0.1);
+    }
+}
+
+/* Tablet adjustments */
+@media (min-width: 769px) and (max-width: 992px) {
+    #cm-header {
+        position: sticky;
+        top: 0;
+        z-index: 1030;
+        width: 100%;
+    }
+
+    #cm-content {
+        padding-top: 20px;
+    }
+}
+
+/* Desktop adjustments */
+@media (min-width: 993px) {
+    #cm-header {
+        position: sticky;
+        top: 0;
+        z-index: 1030;
+        width: 100%;
+    }
+
+    #cm-content {
+        padding-top: 25px;
+    }
+}
+
+/* Ensure notification panel doesn't interfere */
+.notification-panel {
+    z-index: 1040; /* Higher than header */
+}
+
+/* Smooth transition for sticky state changes */
+#cm-header,
+.navbar.navbar-default {
+    transition: all 0.3s ease;
+}
+
+/* Preserve existing margins and spacing */
+.container .row .col-xs-12,
+.container .row .col-md-12 {
+    margin: 0;
+    padding: 0;
+}
+
+/* Ensure logo and navigation maintain proper alignment */
+.navbar-brand {
+    padding: 15px 15px;
+    color: #fff !important;
+}
+
+.navbar-brand:hover {
+    color: rgba(255,255,255,0.8) !important;
+}
+
+.navbar-nav > li > a {
+    padding: 15px 12px;
+    color: #fff !important;
+    transition: background-color 0.3s ease;
+}
+
+.navbar-nav > li > a:hover {
+    background-color: rgba(255,255,255,0.1) !important;
+    color: #fff !important;
+}
+
+/* User info in navbar */
+.navbar-nav.navbar-right .navbar-text {
+    margin: 15px 15px;
+    padding: 0;
+    color: #fff !important;
+}
+
+/* Logout button styling */
+#logout_button {
+    margin: 10px 15px;
+    color: #fff !important;
+    border: 1px solid rgba(255,255,255,0.3);
+    transition: all 0.3s ease;
+}
+
+#logout_button:hover {
+    background-color: rgba(255,255,255,0.1) !important;
+    border-color: rgba(255,255,255,0.5);
+    color: #fff !important;
+}
+
+/* Course navigation tools */
+.nav-tools {
+    background-color: #f8f9fa;
+    border-bottom: 1px solid #e9ecef;
+    padding: 10px 0;
+}
+
+/* Ensure proper body padding */
+body {
+    padding-top: 0 !important; /* Override any existing padding */
+}
+
+/* Fix for potential conflicts with existing styles */
+#cm-header .navbar {
+    border: none;
+}
+
+#cm-header .navbar .navbar-collapse {
+    border: none;
+}
