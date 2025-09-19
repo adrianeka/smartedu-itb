@@ -43,26 +43,6 @@
 
         // Initial check
         handleStickyHeader();
-
-        // Mobile menu toggle enhancement
-        $('.navbar-toggle').on('click', function() {
-            var navbarCollapse = $('.navbar-collapse');
-            if (navbarCollapse.hasClass('in')) {
-                navbarCollapse.removeClass('in');
-            } else {
-                navbarCollapse.addClass('in');
-            }
-        });
-
-        // Close mobile menu when clicking outside
-        $(document).on('click', function(event) {
-            var navbarCollapse = $('.navbar-collapse');
-            var navbarToggle = $('.navbar-toggle');
-
-            if (!$(event.target).closest('.navbar').length && navbarCollapse.hasClass('in')) {
-                navbarCollapse.removeClass('in');
-            }
-        });
     });
 
 })(jQuery);

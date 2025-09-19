@@ -20,12 +20,11 @@
     z-index: 1;
 }
 
-/* Navigation menu styles */
+/* Navigation menu styles - using existing Chamilo navbar styles */
 .navbar.navbar-default {
     margin-bottom: 0;
     border-radius: 0;
     border: none;
-    background-color: #2C5B8E;
 }
 
 /* Logo container */
@@ -56,7 +55,6 @@
     /* Adjust navbar for mobile */
     .navbar.navbar-default {
         margin-bottom: 0;
-        background-color: #2C5B8E;
     }
 
     /* Mobile menu button positioning */
@@ -74,7 +72,6 @@
     .navbar-collapse {
         border-top: none;
         box-shadow: none;
-        background-color: #2C5B8E;
     }
 
     .navbar-collapse.in {
@@ -88,12 +85,10 @@
 
     /* Mobile navbar links */
     .navbar-nav .open .dropdown-menu {
-        background-color: #2C5B8E;
         border: none;
     }
 
     .navbar-nav .open .dropdown-menu > li > a {
-        color: #fff;
         padding: 10px 15px;
     }
 
@@ -148,47 +143,31 @@
     padding: 0;
 }
 
-/* Ensure logo and navigation maintain proper alignment */
+/* Use existing navbar-brand styles */
 .navbar-brand {
     padding: 15px 15px;
-    color: #fff !important;
 }
 
 .navbar-brand:hover {
     color: rgba(255,255,255,0.8) !important;
 }
 
+/* Use existing navbar-nav styles */
 .navbar-nav > li > a {
     padding: 15px 12px;
-    color: #fff !important;
     transition: background-color 0.3s ease;
 }
 
 .navbar-nav > li > a:hover {
     background-color: rgba(255,255,255,0.1) !important;
-    color: #fff !important;
 }
 
 /* User info in navbar */
 .navbar-nav.navbar-right .navbar-text {
-    margin: 15px 15px;
     padding: 0;
-    color: #fff !important;
 }
 
-/* Logout button styling */
-#logout_button {
-    margin: 10px 15px;
-    color: #fff !important;
-    border: 1px solid rgba(255,255,255,0.3);
-    transition: all 0.3s ease;
-}
-
-#logout_button:hover {
-    background-color: rgba(255,255,255,0.1) !important;
-    border-color: rgba(255,255,255,0.5);
-    color: #fff !important;
-}
+/* Logout button styling - removed custom styling to preserve original Bootstrap appearance */
 
 /* Course navigation tools */
 .nav-tools {
