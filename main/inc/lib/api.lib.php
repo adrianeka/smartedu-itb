@@ -4049,15 +4049,187 @@ function api_not_allowed(
     if (isset($message)) {
         $msg = $message;
     } else {
-        $msg = Display::return_message(
-            get_lang('NotAllowedClickBack').'
-            <script>function goBack(){window.history.back();}</script>',
-            'error',
-            false
-        );
-        $msg .= '<p class="text-center">
-             <a onclick="goBack();" class="btn btn-default" href="'.$home_url.'">'.get_lang('GoBack').'</a>
-             </p>';
+        $msg = '
+        <div class="access-denied-container">
+            <div class="access-denied-icon">
+                <i class="fa fa-lock"></i>
+            </div>
+            <h2 class="access-denied-title">Akses Ditolak</h2>
+            <div class="access-denied-message">
+                <p>Maaf, Anda tidak memiliki izin untuk mengakses halaman ini.</p>
+                <p>Silakan login dengan akun yang sesuai atau hubungi administrator.</p>
+            </div>
+            <div class="access-denied-suggestions">
+                <h4><i class="fa fa-lightbulb-o"></i> Yang dapat Anda lakukan:</h4>
+                <ul>
+                    <li><i class="fa fa-sign-in"></i> Login dengan akun yang tepat</li>
+                    <li><i class="fa fa-arrow-left"></i> Kembali ke halaman sebelumnya</li>
+                    <li><i class="fa fa-home"></i> Kembali ke halaman utama</li>
+                    <li><i class="fa fa-envelope"></i> Hubungi administrator jika diperlukan</li>
+                </ul>
+            </div>
+            <div class="access-denied-actions">
+                <button onclick="history.back()" class="btn btn-primary">
+                    <i class="fa fa-arrow-left"></i> Kembali
+                </button>
+                <a href="'.$home_url.'" class="btn btn-default">
+                    <i class="fa fa-home"></i> Beranda
+                </a>
+            </div>
+            <script>function goBack(){window.history.back();}</script>
+        </div>
+        
+        <style>
+        .access-denied-container {
+            max-width: 500px;
+            margin: 50px auto;
+            padding: 40px 20px;
+            text-align: center;
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            border-radius: 20px;
+            box-shadow: 0 25px 50px rgba(0,0,0,0.15);
+            color: white;
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        .access-denied-icon {
+            margin-bottom: 20px;
+        }
+        
+        .access-denied-icon i {
+            font-size: 70px;
+            color: #fff;
+            opacity: 0.9;
+            animation: shake 0.5s ease-in-out infinite alternate;
+            text-shadow: 0 0 20px rgba(255,255,255,0.3);
+        }
+        
+        @keyframes shake {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(5px); }
+        }
+        
+        .access-denied-title {
+            font-size: 32px;
+            font-weight: 700;
+            margin: 20px 0;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .access-denied-message {
+            background: rgba(255,255,255,0.1);
+            padding: 20px;
+            border-radius: 15px;
+            margin: 20px 0;
+            backdrop-filter: blur(10px);
+        }
+        
+        .access-denied-message p {
+            font-size: 16px;
+            line-height: 1.5;
+            margin: 10px 0;
+        }
+        
+        .access-denied-suggestions {
+            text-align: left;
+            background: rgba(255,255,255,0.05);
+            padding: 20px;
+            border-radius: 15px;
+            margin: 20px 0;
+        }
+        
+        .access-denied-suggestions h4 {
+            font-size: 18px;
+            margin-bottom: 15px;
+            text-align: center;
+            color: #fff;
+        }
+        
+        .access-denied-suggestions ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+        
+        .access-denied-suggestions li {
+            padding: 10px 0;
+            font-size: 15px;
+            display: flex;
+            align-items: center;
+        }
+        
+        .access-denied-suggestions li i {
+            margin-right: 12px;
+            width: 18px;
+            color: #ffd700;
+        }
+        
+        .access-denied-actions {
+            margin-top: 30px;
+        }
+        
+        .access-denied-actions .btn {
+            display: inline-block;
+            padding: 14px 28px;
+            margin: 0 8px;
+            border: none;
+            border-radius: 30px;
+            font-size: 16px;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+        }
+        
+        .access-denied-actions .btn-primary {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            color: white;
+        }
+        
+        .access-denied-actions .btn-primary:hover {
+            background: linear-gradient(45deg, #764ba2, #667eea);
+            transform: translateY(-3px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.3);
+        }
+        
+        .access-denied-actions .btn-default {
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border: 2px solid rgba(255,255,255,0.3);
+        }
+        
+        .access-denied-actions .btn-default:hover {
+            background: rgba(255,255,255,0.3);
+            transform: translateY(-3px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.3);
+        }
+        
+        .access-denied-actions .btn i {
+            margin-right: 8px;
+        }
+        
+        @media (max-width: 768px) {
+            .access-denied-container {
+                margin: 20px;
+                padding: 30px 15px;
+            }
+            
+            .access-denied-icon i {
+                font-size: 50px;
+            }
+            
+            .access-denied-title {
+                font-size: 24px;
+            }
+            
+            .access-denied-actions .btn {
+                display: block;
+                margin: 10px 0;
+                width: 100%;
+            }
+        }
+        </style>';
     }
 
     $msg = Display::div($msg, ['align' => 'center']);

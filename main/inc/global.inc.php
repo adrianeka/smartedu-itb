@@ -56,6 +56,111 @@ if (!isset($GLOBALS['_configuration'])) {
     $GLOBALS['_configuration'] = $_configuration;
 }
 
+// Include database error handler
+require_once $_configuration['root_sys'].'database_error_handler.php';
+
+// Set custom error handler for all types of errors
+set_error_handler(function($severity, $message, $file, $line) {
+    // Don't handle suppressed errors with @
+    if (!(error_reporting() & $severity)) {
+        return false;
+    }
+    
+    // Check if it's a database connection error
+    if (strpos($message, 'Access denied') !== false || 
+        strpos($message, 'Connection refused') !== false ||
+        strpos($message, 'No such file or directory') !== false ||
+        strpos($message, 'Lost connection') !== false ||
+        strpos($message, 'MySQL server has gone away') !== false ||
+        strpos($message, 'Can\'t connect to MySQL server') !== false ||
+        strpos($message, 'Connection timed out') !== false ||
+        strpos($message, 'Too many connections') !== false) {
+        display_database_error('connection', $message);
+    }
+    
+    // Check if it's a database query error
+    if (strpos($message, 'You have an error in your SQL syntax') !== false ||
+        strpos($message, 'Table') !== false && strpos($message, 'doesn\'t exist') !== false ||
+        strpos($message, 'Duplicate entry') !== false ||
+        strpos($message, 'Column') !== false && strpos($message, 'cannot be null') !== false) {
+        display_database_error('query', $message);
+    }
+    
+    // Check if it's a timeout error
+    if (strpos($message, 'execution time') !== false ||
+        strpos($message, 'timeout') !== false ||
+        strpos($message, 'Lock wait timeout') !== false) {
+        display_database_error('timeout', $message);
+    }
+    
+    // For fatal errors that should show error page instead of white screen
+    if ($severity & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR)) {
+        // Log error for debugging
+        error_log("Fatal Error: $message in $file on line $line");
+        
+        // Check if we are not in installation mode
+        if (strpos($_SERVER['REQUEST_URI'], '/main/install/') === false) {
+            // Redirect to general error page
+            header('Location: /error_general.php');
+            exit;
+        }
+    }
+    
+    // For other errors, log them and continue
+    if ($severity & (E_WARNING | E_NOTICE | E_USER_WARNING | E_USER_NOTICE)) {
+        error_log("PHP $severity: $message in $file on line $line");
+    }
+    
+    // For other errors, use the default handler
+    return false;
+});
+
+// Set custom exception handler
+set_exception_handler(function($exception) {
+    // Log the exception
+    error_log("Uncaught Exception: " . $exception->getMessage() . " in " . $exception->getFile() . " on line " . $exception->getLine());
+    
+    // Check if it's a database-related exception
+    $message = $exception->getMessage();
+    if (strpos($message, 'SQLSTATE') !== false ||
+        strpos($message, 'Connection failed') !== false ||
+        strpos($message, 'Access denied') !== false ||
+        strpos($message, 'MySQL server has gone away') !== false) {
+        display_database_error('connection', $message);
+    }
+    
+    // For other exceptions, show general error page
+    if (strpos($_SERVER['REQUEST_URI'], '/main/install/') === false) {
+        header('Location: /error_general.php');
+        exit;
+    }
+});
+
+// Set custom fatal error handler
+register_shutdown_function(function() {
+    $error = error_get_last();
+    if ($error !== null && ($error['type'] & (E_ERROR | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR))) {
+        // Check if we haven't already sent headers
+        if (!headers_sent()) {
+            // Log the fatal error
+            error_log("Fatal Error: {$error['message']} in {$error['file']} on line {$error['line']}");
+            
+            // Check if it's a database error
+            if (strpos($error['message'], 'Access denied') !== false || 
+                strpos($error['message'], 'Connection refused') !== false ||
+                strpos($error['message'], 'MySQL server has gone away') !== false) {
+                display_database_error('connection', $error['message']);
+            }
+            
+            // Check if we are not in installation mode
+            if (strpos($_SERVER['REQUEST_URI'], '/main/install/') === false) {
+                header('Location: /error_general.php');
+                exit;
+            }
+        }
+    }
+});
+
 // Include the main Chamilo platform library file.
 require_once $_configuration['root_sys'].'main/inc/lib/api.lib.php';
 $passwordEncryption = api_get_configuration_value('password_encryption');
