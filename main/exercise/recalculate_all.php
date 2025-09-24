@@ -4,6 +4,7 @@
 use Chamilo\CoreBundle\Entity\TrackEExercises;
 
 require_once __DIR__.'/../inc/global.inc.php';
+require_once __DIR__.'/../inc/lib/ai_evaluation.lib.php';
 
 api_protect_course_script(true);
 
@@ -51,6 +52,31 @@ foreach ($result as $track) {
         Display::addFlash(
             Display::return_message(get_lang('BadFormData').'<br>ID: '.$track['id'], 'warning', false)
         );
+    }
+
+    // Trigger AI evaluation for free answer questions that haven't been evaluated yet
+    if (AiEvaluationLib::getConfig()) {
+        $attemptData = Event::get_exercise_results_by_attempt($track['id']);
+        if ($attemptData && isset($attemptData[$track['id']]['question_list'])) {
+            $queuedCount = 0;
+            foreach ($attemptData[$track['id']]['question_list'] as $questionId => $questionData) {
+                $question = Question::read($questionId);
+                if ($question && $question->type == FREE_ANSWER) {
+                    // Check if AI evaluation already exists or is queued
+                    $aiStatus = AiEvaluationLib::getStatus($track['id'], $questionId);
+                    if (!$aiStatus) {
+                        // No AI evaluation found, queue it
+                        AiEvaluationLib::queue($track['id'], $questionId, $track['user_id'], $question->weighting);
+                        $queuedCount++;
+                    }
+                }
+            }
+            if ($queuedCount > 0) {
+                Display::addFlash(
+                    Display::return_message("$queuedCount AI evaluations queued for processing.", 'info', false)
+                );
+            }
+        }
     }
 }
 
