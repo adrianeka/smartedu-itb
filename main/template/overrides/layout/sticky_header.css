@@ -1,5 +1,6 @@
- /* Main header container - make it sticky */
+ /* Main header container - make it sticky with fallback for older browsers */
 #cm-header {
+    position: relative; /* Fallback for browsers that don't support sticky */
     position: sticky;
     top: 0;
     z-index: 1030; /* Higher than Bootstrap's default z-index */
@@ -45,11 +46,12 @@
 /* Mobile-specific adjustments */
 @media (max-width: 768px) {
     #cm-header {
-        position: sticky;
+        position: fixed; /* Use fixed for better compatibility with older browsers like Android 4 */
         top: 0;
         z-index: 1030;
         width: 100%;
         background-color: #fff;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
     }
 
     /* Adjust navbar for mobile */
@@ -78,9 +80,9 @@
         background-color: #2C5B8E;
     }
 
-    /* Adjust content padding for mobile */
+    /* Adjust content padding for mobile to account for fixed header */
     #cm-content {
-        padding-top: 15px;
+        padding-top: 70px; /* Increased padding to account for fixed header height */
     }
 
     /* Mobile navbar links */
@@ -100,7 +102,7 @@
 /* Tablet adjustments */
 @media (min-width: 769px) and (max-width: 992px) {
     #cm-header {
-        position: sticky;
+        position: sticky; /* Keep sticky for tablets as they have better browser support */
         top: 0;
         z-index: 1030;
         width: 100%;

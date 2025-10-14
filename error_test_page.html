@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test Error Handling SmartEdu</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; line-height: 1.6; }
+        .container { max-width: 800px; margin: 0 auto; }
+        h1 { color: #2c3e50; }
+        .test-links { margin: 20px 0; }
+        .test-links a { 
+            display: inline-block; 
+            margin: 10px; 
+            padding: 12px 24px; 
+            background: #3498db; 
+            color: white; 
+            text-decoration: none; 
+            border-radius: 6px; 
+            transition: background 0.2s;
+        }
+        .test-links a:hover { background: #2980b9; }
+        .description { 
+            background: #f8f9fa; 
+            padding: 20px; 
+            border-radius: 6px; 
+            margin: 20px 0; 
+            border-left: 4px solid #3498db;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🛠️ Test Error Handling SmartEdu</h1>
+        
+        <div class="description">
+            <h3>Sistem Error Handling yang Diperbaiki</h3>
+            <p>✅ <strong>Dual Message System:</strong> Pesan untuk pengguna dan developer</p>
+            <p>✅ <strong>Bahasa Indonesia:</strong> Semua pesan dalam bahasa Indonesia yang baik dan benar</p>
+            <p>✅ <strong>Design Sederhana:</strong> Tanpa animasi, minimal icon, responsif</p>
+            <p>✅ <strong>Auto-Detection:</strong> Sistem otomatis mendeteksi jenis error</p>
+        </div>
+
+        <h3>Test Error Pages:</h3>
+        <div class="test-links">
+            <a href="/test_500.php" target="_blank">Test 500 Server Error</a>
+            <a href="/nonexistent-page.php" target="_blank">Test 404 Not Found</a>
+            <a href="/test_error.php?test=database" target="_blank">Test Database Error</a>
+            <a href="/test_error.php?test=memory" target="_blank">Test Memory Error</a>
+            <a href="/test_error.php?test=timeout" target="_blank">Test Timeout Error</a>
+            <a href="/test_error.php?test=403" target="_blank">Test 403 Forbidden</a>
+        </div>
+
+        <div class="description">
+            <h3>Fitur Error Handling Baru:</h3>
+            <ul>
+                <li><strong>Pesan Ganda:</strong> Pesan ramah untuk pengguna + info teknis untuk developer</li>
+                <li><strong>Error ID Unik:</strong> Setiap error memiliki ID untuk tracking</li>
+                <li><strong>Auto-Logging:</strong> Semua error dicatat dalam <code>app/logs/error.log</code></li>
+                <li><strong>Responsive Design:</strong> Tampilan optimal di semua perangkat</li>
+                <li><strong>Saran Tindakan:</strong> Panduan jelas untuk pengguna</li>
+                <li><strong>Backward Compatible:</strong> Tidak merusak fungsi yang sudah ada</li>
+            </ul>
+        </div>
+
+        <div class="description">
+            <h3>Status Test:</h3>
+            <p>✅ <strong>Localhost berhasil diakses</strong> (Status 200)</p>
+            <p>✅ <strong>Error 500 berfungsi</strong> (Error handler aktif)</p>
+            <p>✅ <strong>Error 404 berfungsi</strong> (Error handler aktif)</p>
+            <p>✅ <strong>Syntax PHP valid</strong> (Semua file error handler)</p>
+        </div>
+    </div>
+</body>
+</html>
