@@ -744,3 +744,35 @@ if (!file_exists($file) || api_get_setting('server_type') === 'test') {
         );
     }
 }
+
+// Initialize global htmlHeadXtra array for adding global styles and scripts
+if (!isset($htmlHeadXtra)) {
+    $htmlHeadXtra = array();
+}
+
+// SmartEdu Mobile Layout Fix - Prevent layout shifts on mobile devices (Global)
+$htmlHeadXtra[] = '<link rel="stylesheet" href="'.api_get_path(WEB_CSS_PATH).'exercise_mobile_fixes.css">';
+$htmlHeadXtra[] = '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">';
+$htmlHeadXtra[] = '<style>
+/* Additional inline CSS for immediate mobile layout stability */
+@media screen and (max-width: 768px) {
+    html, body { 
+        overflow-x: hidden; 
+        width: 100%; 
+        box-sizing: border-box; 
+    }
+    .container, .container-fluid { 
+        width: 100%; 
+        max-width: 100%; 
+        padding-left: 10px; 
+        padding-right: 10px; 
+        box-sizing: border-box; 
+    }
+    #main_content { 
+        width: 100%; 
+        max-width: 100%; 
+        overflow-x: hidden; 
+        box-sizing: border-box; 
+    }
+}
+</style>';

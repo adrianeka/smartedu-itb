@@ -2,52 +2,105 @@
 /* For licensing terms, see /license.txt */
 
 /**
- * This script displays error messages on fatal errors during initialization.
+ * Enhanced global error message system for SmartEdu LMS
+ * Sistem pesan error global dengan bahasa Indonesia yang baik dan benar
  *
- * @package chamilo.include
- *
- * @author Ivan Tcholakov, 2009-2010
+ * @package smartedu.include
  */
-$Organisation = '<a href="http://www.chamilo.org" target="_blank">Chamilo Homepage</a>';
-$PoweredBy = 'Powered by <a href="http://www.chamilo.org" target="_blank"> Chamilo </a> &copy; '.date('Y');
+
+// Include the new SmartEdu error handler
+require_once __DIR__.'/smartedu_error_handler.php';
+
+$Organisation = '<a href="http://www.smartedu.com" target="_blank">SmartEdu Homepage</a>';
+$PoweredBy = 'Powered by <a href="http://www.smartedu.com" target="_blank"> SmartEdu </a> &copy; '.date('Y');
 
 /**
- * English language variables.
+ * Variabel bahasa Indonesia untuk pesan error.
  */
 
-// Sections.
-$SectionSystemRequirementsProblem = 'System requirements problem';
-$SectionInstallation = 'Installation';
-$SectionDatabaseUnavailable = 'Database is unavailable';
-$SectionTechnicalIssues = 'Technical issues';
-$SectionProtection = 'Protection measure';
+// Bagian error.
+$SectionSystemRequirementsProblem = 'Masalah Persyaratan Sistem';
+$SectionInstallation = 'Instalasi';
+$SectionDatabaseUnavailable = 'Database Tidak Tersedia';
+$SectionTechnicalIssues = 'Masalah Teknis';
+$SectionProtection = 'Tindakan Perlindungan';
 
-// Error code.
-$ErrorCode = 'Error code';
+// Kode error.
+$ErrorCode = 'Kode Error';
 
-// Error code 1.
-$IncorrectPhpVersionTitle = 'Incorrect PHP version';
-$IncorrectPhpVersionDescription = 'Warning: we have detected that your version of PHP is %s1. To install Chamilo, you need to have PHP %s2 or superior. If you don\'t know what we\'re talking about, please contact your hosting provider or your support team.
-    %s3 Read the installation guide.';
+// Error code 1 - PHP Version
+$IncorrectPhpVersionTitle = 'Versi PHP Tidak Sesuai';
+$IncorrectPhpVersionDescription = 'Peringatan: Sistem mendeteksi versi PHP Anda adalah %s1. Untuk menginstal SmartEdu, Anda memerlukan PHP %s2 atau yang lebih baru. Jika Anda tidak memahami hal ini, silakan hubungi penyedia hosting atau tim support Anda.
+    %s3 Baca panduan instalasi.';
 
-// Error code 2.
-$InstallationTitle = 'Chamilo has not been installed';
-$InstallationDescription = 'Click to INSTALL Chamilo %s or read the installation guide';
+// Error code 2 - Installation
+$InstallationTitle = 'SmartEdu Belum Diinstal';
+$InstallationDescription = 'Klik untuk MENGINSTAL SmartEdu %s atau baca panduan instalasi';
 
-// Error code 3.
-// Error code 4.
-// Error code 5.
-$DatabaseUnavailableTitle = 'Database is unavailable';
-$DatabaseUnavailableDescription = 'This portal is currently experiencing database issues. Please report this to the portal administrator. Thank you for your help.';
+// Error code 3, 4, 5 - Database
+$DatabaseUnavailableTitle = 'Database Tidak Tersedia';
+$DatabaseUnavailableDescription = 'Portal ini sedang mengalami masalah database. Silakan laporkan hal ini kepada administrator portal. Terima kasih atas bantuan Anda.';
 
-// Error code 6.
-$AlreadyInstalledTitle = 'Chamilo has already been installed';
-$AlreadyInstalledDescription = 'The system has already been installed. In order to protect its contents, we have to prevent you from starting the installation script again. Please return to the main page.';
+// Error code 6 - Already installed
+$AlreadyInstalledTitle = 'SmartEdu Sudah Diinstal';
+$AlreadyInstalledDescription = 'Sistem telah diinstal sebelumnya. Untuk melindungi kontennya, kami harus mencegah Anda menjalankan skrip instalasi lagi. Silakan kembali ke halaman utama.';
 
-// Unspecified error.
-$TechnicalIssuesTitle = 'Technical issues';
-$TechnicalIssuesDescription = 'This portal is currently experiencing technical issues. Please report this to the portal administrator. Thank you for your help.';
+// Unspecified error
+$TechnicalIssuesTitle = 'Masalah Teknis';
+$TechnicalIssuesDescription = 'Portal ini sedang mengalami masalah teknis. Silakan laporkan hal ini kepada administrator portal. Terima kasih atas bantuan Anda.';
 
+if (is_int($global_error_code) && $global_error_code > 0) {
+    // Use the new SmartEdu error handler system
+    $errorType = 'server_error';
+    $technicalMessage = '';
+    $errorCode = 500;
+    
+    switch ($global_error_code) {
+        case 1:
+            // PHP Version error
+            $errorType = 'server_error';
+            $php_version = function_exists('phpversion') ? phpversion() : (defined('PHP_VERSION') ? PHP_VERSION : '');
+            $required_version = defined('REQUIRED_PHP_VERSION') ? REQUIRED_PHP_VERSION : '7.4';
+            $technicalMessage = "PHP version incompatible. Current: {$php_version}, Required: {$required_version}+";
+            $errorCode = 500;
+            break;
+            
+        case 2:
+            // Installation required
+            $errorType = 'server_error';
+            $technicalMessage = "SmartEdu not installed - requires installation";
+            $errorCode = 503;
+            break;
+            
+        case 3:
+        case 4:
+        case 5:
+            // Database issues
+            $errorType = 'database_connection';
+            $technicalMessage = "Database connection failed during initialization (code: {$global_error_code})";
+            $errorCode = 500;
+            break;
+            
+        case 6:
+            // Already installed
+            $errorType = 'permission_denied';
+            $technicalMessage = "Installation blocked - system already installed";
+            $errorCode = 403;
+            break;
+            
+        default:
+            $errorType = 'server_error';
+            $technicalMessage = "Unspecified initialization error (code: {$global_error_code})";
+            $errorCode = 500;
+            break;
+    }
+    
+    // Render using new error handler
+    SmartEduErrorHandler::renderErrorPage($errorType, $technicalMessage, $errorCode);
+    exit;
+}
+
+// Legacy support - keep the old structure for compatibility
 if (is_int($global_error_code) && $global_error_code > 0) {
     if (class_exists('Template') && function_exists('api_get_configuration_value')) {
         $theme = Template::getThemeFallback().'/';
@@ -58,28 +111,6 @@ if (is_int($global_error_code) && $global_error_code > 0) {
     $root_rel = '';
     $installation_guide_url = $root_rel.'documentation/installation_guide.html';
 
-    $css_path = 'app/Resources/public/css/';
-    $css_web_assets = 'web/assets/';
-    $css_web_path = 'web/css/';
-    $themePath = $css_path.'themes/'.$theme.'/default.css';
-    $bootstrap_file = $css_web_assets.'bootstrap/dist/css/bootstrap.min.css';
-    $css_base_file = $css_web_path.'base.css';
-
-    $css_list = [$bootstrap_file, $css_base_file, $themePath];
-
-    $web_img = 'main/img';
-    $root_sys = str_replace('\\', '/', realpath(__DIR__.'/../../')).'/';
-
-    $css_def = '';
-    foreach ($css_list as $cssFile) {
-        $cssFile = $root_sys.$cssFile;
-        if (file_exists($cssFile)) {
-            $css_def .= file_get_contents($cssFile);
-        }
-    }
-
-    $css_def = str_replace("themes/$theme/", $css_web_path."themes/$theme/", $css_def);
-
     $global_error_message = [];
 
     switch ($global_error_code) {
@@ -88,8 +119,9 @@ if (is_int($global_error_code) && $global_error_code > 0) {
             $global_error_message['title'] = $IncorrectPhpVersionTitle;
             $php_version = function_exists('phpversion') ? phpversion() : (defined('PHP_VERSION') ? PHP_VERSION : '');
             $php_version = empty($php_version) ? '' : '(PHP '.$php_version.')';
+            $required_version = defined('REQUIRED_PHP_VERSION') ? REQUIRED_PHP_VERSION : '7.4';
             $IncorrectPhpVersionDescription = str_replace('%s1', $php_version, $IncorrectPhpVersionDescription);
-            $IncorrectPhpVersionDescription = str_replace('%s2', REQUIRED_PHP_VERSION, $IncorrectPhpVersionDescription);
+            $IncorrectPhpVersionDescription = str_replace('%s2', $required_version, $IncorrectPhpVersionDescription);
             $pos = strpos($IncorrectPhpVersionDescription, '%s3');
             if ($pos !== false) {
                 $length = strlen($IncorrectPhpVersionDescription);

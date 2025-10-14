@@ -2,63 +2,120 @@
 /* For licensing terms, see /license.txt */
 
 /**
- * User-friendly error messages for Chamilo LMS
- * Replaces technical error messages with human-readable ones
+ * Enhanced User-friendly error messages for SmartEdu LMS
+ * Mengintegrasikan pesan error lama dengan sistem baru SmartEduErrorHandler
  */
+
+// Include the new SmartEdu error handler
+require_once __DIR__.'/smartedu_error_handler.php';
 
 /**
  * Get user-friendly database error message
  * @param Exception $e Original exception
- * @return string User-friendly message
+ * @return array User-friendly message data
  */
 function getUserFriendlyDatabaseError($e) {
     $errorCode = $e->getCode();
     $errorMessage = strtolower($e->getMessage());
     
-    // Connection refused
+    // Determine error type for new system
+    $errorType = 'database_connection';
+    
     if (strpos($errorMessage, 'connection refused') !== false || 
         strpos($errorMessage, 'can\'t connect') !== false) {
-        return [
-            'title' => 'Layanan Sedang Tidak Tersedia',
-            'message' => 'Maaf, sistem sedang mengalami gangguan teknis. Tim kami sedang bekerja untuk memperbaikinya. Silakan coba lagi dalam beberapa menit.',
-            'suggestion' => 'Jika masalah berlanjut, silakan hubungi administrator atau tim teknis.',
-            'icon' => 'fa-exclamation-triangle',
-            'type' => 'warning'
-        ];
+        $errorType = 'database_connection';
+    } elseif (strpos($errorMessage, 'access denied') !== false || 
+              strpos($errorMessage, 'authentication failed') !== false) {
+        $errorType = 'permission_denied';
+    } elseif (strpos($errorMessage, 'unknown database') !== false || 
+              (strpos($errorMessage, 'database') !== false && strpos($errorMessage, 'doesn\'t exist') !== false)) {
+        $errorType = 'database_connection';
+    } elseif (strpos($errorMessage, 'timeout') !== false || 
+              strpos($errorMessage, 'lock wait') !== false) {
+        $errorType = 'timeout';
+    } elseif (strpos($errorMessage, 'syntax') !== false || 
+              strpos($errorMessage, 'table') !== false) {
+        $errorType = 'database_query';
     }
     
-    // Access denied
-    if (strpos($errorMessage, 'access denied') !== false || 
-        strpos($errorMessage, 'authentication failed') !== false) {
-        return [
-            'title' => 'Masalah Otentikasi Sistem',
-            'message' => 'Terjadi kesalahan dalam verifikasi sistem. Administrator telah diberitahu tentang masalah ini.',
-            'suggestion' => 'Silakan refresh halaman atau hubungi administrator jika masalah berlanjut.',
-            'icon' => 'fa-lock',
-            'type' => 'error'
-        ];
-    }
+    // Get dual message using new system
+    $errorData = SmartEduErrorHandler::getDualErrorMessage($errorType, $e->getMessage(), 500);
     
-    // Database not found
-    if (strpos($errorMessage, 'unknown database') !== false || 
-        strpos($errorMessage, 'database') !== false && strpos($errorMessage, 'doesn\'t exist') !== false) {
-        return [
-            'title' => 'Sistem Sedang Dalam Perbaikan',
-            'message' => 'Platform sedang dalam tahap pemeliharaan sistem. Layanan akan segera normal kembali.',
-            'suggestion' => 'Mohon coba lagi dalam beberapa saat. Terima kasih atas kesabaran Anda.',
-            'icon' => 'fa-tools',
-            'type' => 'info'
-        ];
-    }
-    
-    // Generic database error
+    // Return in legacy format for compatibility
+    $userMsg = $errorData['user'];
     return [
-        'title' => 'Gangguan Sementara',
-        'message' => 'Sistem mengalami kendala teknis sementara. Tim teknis kami sudah bekerja untuk mengatasi masalah ini.',
-        'suggestion' => 'Silakan refresh halaman atau coba lagi dalam beberapa menit.',
-        'icon' => 'fa-exclamation-circle',
-        'type' => 'warning'
+        'title' => $userMsg['title'],
+        'message' => $userMsg['message'],
+        'suggestion' => implode(' ', $userMsg['suggestions']),
+        'icon' => $userMsg['icon'],
+        'type' => 'error'
     ];
+}
+
+/**
+ * Legacy wrapper function for backward compatibility
+ * @param Exception $e
+ * @return void
+ */
+function displayUserFriendlyDatabaseError($e) {
+    $errorMessage = $e->getMessage();
+    $errorType = 'database_connection';
+    
+    // Auto-detect error type
+    $lowerMsg = strtolower($errorMessage);
+    if (strpos($lowerMsg, 'syntax') !== false || strpos($lowerMsg, 'table') !== false) {
+        $errorType = 'database_query';
+    } elseif (strpos($lowerMsg, 'timeout') !== false) {
+        $errorType = 'timeout';
+    } elseif (strpos($lowerMsg, 'denied') !== false) {
+        $errorType = 'permission_denied';
+    }
+    
+    // Use new error handler
+    SmartEduErrorHandler::renderErrorPage($errorType, $errorMessage, 500);
+}
+
+/**
+ * Convert legacy error array to new system
+ * @param array $errorArray Legacy error array
+ * @return void
+ */
+function displayLegacyError($errorArray) {
+    $errorType = 'server_error';
+    $technicalMessage = $errorArray['message'] ?? 'Legacy error occurred';
+    $errorCode = $errorArray['code'] ?? 500;
+    
+    // Try to map error type
+    if (isset($errorArray['type'])) {
+        switch (strtolower($errorArray['type'])) {
+            case 'database':
+                $errorType = 'database_connection';
+                break;
+            case 'permission':
+                $errorType = 'permission_denied';
+                break;
+            case 'timeout':
+                $errorType = 'timeout';
+                break;
+            case 'memory':
+                $errorType = 'memory_limit';
+                break;
+            default:
+                $errorType = 'server_error';
+        }
+    }
+    
+    SmartEduErrorHandler::renderErrorPage($errorType, $technicalMessage, $errorCode);
+}
+
+/**
+ * Quick error display function
+ * @param string $message Error message
+ * @param string $type Error type
+ * @param int $code HTTP error code
+ */
+function displayQuickError($message, $type = 'server_error', $code = 500) {
+    SmartEduErrorHandler::renderErrorPage($type, $message, $code);
 }
 
 /**
