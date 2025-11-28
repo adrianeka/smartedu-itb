@@ -4,6 +4,8 @@
 
 use ChamiloSession as Session;
 
+require_once __DIR__.'/QuestionDefaultScoring.php';
+
 /**
  * Class GlobalMultipleAnswer.
  */
@@ -65,9 +67,14 @@ class GlobalMultipleAnswer extends Question
             echo Display::return_message(get_lang('YouHaveToCreateAtLeastOneAnswer'), 'normal');
         }
 
-        //D�but affichage score global dans la modification d'une question
+        //Début affichage score global dans la modification d'une question
         $scoreA = 0; //par reponse
         $scoreG = 0; //Global
+        
+        // Set default score for new questions
+        if (empty($this->iid)) {
+            $scoreG = QuestionDefaultScoring::getCorrectScore(GLOBAL_MULTIPLE_ANSWER);
+        }
 
         /* boucle pour sauvegarder les donn�es dans le tableau defaults */
         for ($i = 1; $i <= $nb_answers; $i++) {

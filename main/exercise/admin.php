@@ -347,6 +347,11 @@ if ($inATest) {
         href="'.api_get_path(WEB_CODE_PATH).'exercise/exercise_admin.php?'.api_get_cidreq().'&modifyExercise=yes&exerciseId='.$objExercise->iid.'">'.
         Display::return_icon('settings.png', get_lang('ModifyExercise'), '', ICON_SIZE_MEDIUM).'</a>';
 
+    echo '<a
+        href="'.api_get_path(WEB_CODE_PATH).'exercise/bulk_update_score.php?'.api_get_cidreq().'&exerciseId='.$objExercise->iid.'"
+        title="'.get_lang('BulkUpdateScore').'">'.
+        Display::return_icon('edit.png', get_lang('BulkUpdateScore'), '', ICON_SIZE_MEDIUM).'</a>';
+
     // Get the cumulative max score of all questions to show it in the upper bar to the editor
     $maxScoreAllQuestions = 0;
     if ($showPagination === false) {

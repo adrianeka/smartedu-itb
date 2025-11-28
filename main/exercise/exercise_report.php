@@ -829,6 +829,15 @@ $extra_params['gridComplete'] = "
     if (typeof defaultGroupId !== 'undefined') {
         $('#gs_group_name').val(defaultGroupId);
     }
+
+    // Handle sorting persistence
+    var sortName = Cookies.get('sort_name_".$exercise_id."');
+    var sortOrder = Cookies.get('sort_order_".$exercise_id."');
+    if (typeof sortName !== 'undefined' && typeof sortOrder !== 'undefined') {
+        $(this).jqGrid('setGridParam', {sortname: sortName, sortorder: sortOrder});
+        // Update the visual sort indicators
+        $(this).jqGrid('sortGrid', sortName, false, sortOrder);
+    }
 ";
 
 $extra_params['beforeRequest'] = "
@@ -851,6 +860,16 @@ if (typeof defaultGroupId !== 'undefined') {
     stringObj.replace(']}', extraFilter);
 
     posted_data['group_id_in_toolbar'] = defaultGroupId;
+    $(this).jqGrid('setGridParam', 'postData', posted_data);
+}
+
+// Handle sorting persistence
+var sortName = Cookies.get('sort_name_".$exercise_id."');
+var sortOrder = Cookies.get('sort_order_".$exercise_id."');
+if (typeof sortName !== 'undefined' && typeof sortOrder !== 'undefined') {
+    var posted_data = $(\"#results\").jqGrid('getGridParam', 'postData');
+    posted_data.sidx = sortName;
+    posted_data.sord = sortOrder;
     $(this).jqGrid('setGridParam', 'postData', posted_data);
 }
 ";
@@ -945,6 +964,14 @@ $gridJs = Display::grid_js(
                 $.when(recalculateXhr).done(function (response) {
                     $('#results').trigger('reloadGrid');
                 });
+            });
+
+            // Handle sorting persistence
+            $("#results").jqGrid('setGridParam', {
+                onSortCol: function (index, iCol, sortorder) {
+                    Cookies.set('sort_name_<?php echo $exercise_id; ?>', index);
+                    Cookies.set('sort_order_<?php echo $exercise_id; ?>', sortorder);
+                }
             });
         <?php
         }

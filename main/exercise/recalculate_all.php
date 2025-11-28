@@ -5,6 +5,7 @@ use Chamilo\CoreBundle\Entity\TrackEExercises;
 
 require_once __DIR__.'/../inc/global.inc.php';
 require_once __DIR__.'/../inc/lib/ai_evaluation.lib.php';
+require_once __DIR__.'/../inc/lib/extra_field_value.lib.php';
 
 api_protect_course_script(true);
 
@@ -40,6 +41,9 @@ $result = ExerciseLib::get_exam_results_data(
     true
 );
 
+// Counter untuk total AI evaluations yang di-queue
+$totalQueuedCount = 0;
+
 foreach ($result as $track) {
     /** @var TrackEExercises $trackedExercise */
     $trackedExercise = ExerciseLib::recalculateResult(
@@ -58,26 +62,34 @@ foreach ($result as $track) {
     if (AiEvaluationLib::getConfig()) {
         $attemptData = Event::get_exercise_results_by_attempt($track['id']);
         if ($attemptData && isset($attemptData[$track['id']]['question_list'])) {
-            $queuedCount = 0;
             foreach ($attemptData[$track['id']]['question_list'] as $questionId => $questionData) {
                 $question = Question::read($questionId);
                 if ($question && $question->type == FREE_ANSWER) {
-                    // Check if AI evaluation already exists or is queued
-                    $aiStatus = AiEvaluationLib::getStatus($track['id'], $questionId);
-                    if (!$aiStatus) {
-                        // No AI evaluation found, queue it
-                        AiEvaluationLib::queue($track['id'], $questionId, $track['user_id'], $question->weighting);
-                        $queuedCount++;
+                    // Check if AI evaluation is enabled for this specific question
+                    $extraFieldValue = new ExtraFieldValue('question');
+                    $aiEvalSetting = $extraFieldValue->get_values_by_handler_and_field_variable($questionId, 'ai_eval');
+                    
+                    // Only queue if AI evaluation is enabled for this question (checkbox checked)
+                    if (!empty($aiEvalSetting) && isset($aiEvalSetting['value']) && $aiEvalSetting['value'] == '1') {
+                        // Check if AI evaluation already exists or is queued
+                        $aiStatus = AiEvaluationLib::getStatus($track['id'], $questionId);
+                        if (!$aiStatus) {
+                            // No AI evaluation found, queue it
+                            AiEvaluationLib::queue($track['id'], $questionId, $track['user_id'], $question->weighting);
+                            $totalQueuedCount++;
+                        }
                     }
                 }
             }
-            if ($queuedCount > 0) {
-                Display::addFlash(
-                    Display::return_message("$queuedCount AI evaluations queued for processing.", 'info', false)
-                );
-            }
         }
     }
+}
+
+// Display total queued message only once at the end
+if ($totalQueuedCount > 0) {
+    Display::addFlash(
+        Display::return_message("$totalQueuedCount AI evaluations queued for processing.", 'info', false)
+    );
 }
 
 $url = api_get_path(WEB_CODE_PATH).'exercise/exercise_report.php?'

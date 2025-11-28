@@ -2,6 +2,8 @@
 
 /* For licensing terms, see /license.txt */
 
+require_once __DIR__.'/QuestionDefaultScoring.php';
+
 /**
  * Class Matching
  * Matching questions type class.
@@ -166,11 +168,12 @@ class Matching extends Question
                 ['id' => 'matches_'.$i]
             );
             if (MATCHING === $this->type) {
+                $defaultScore = QuestionDefaultScoring::getCorrectScore(MATCHING);
                 $form->addText(
                     "weighting[$i]",
                     null,
                     true,
-                    ['id' => 'weighting_'.$i, 'value' => 10]
+                    ['id' => 'weighting_'.$i, 'value' => $defaultScore]
                 );
             } else {
                 $form->addHidden("weighting[$i]", "0");
@@ -223,7 +226,8 @@ class Matching extends Question
 
         if (MATCHING_COMBINATION === $this->type) {
             //only 1 answer the all deal ...
-            $form->addText('questionWeighting', get_lang('Score'), true, ['value' => 10]);
+            $defaultScore = QuestionDefaultScoring::getCorrectScore(MATCHING_COMBINATION);
+            $form->addText('questionWeighting', get_lang('Score'), true, ['value' => $defaultScore]);
             if (!empty($this->iid)) {
                 $defaults['questionWeighting'] = $this->weighting;
             }

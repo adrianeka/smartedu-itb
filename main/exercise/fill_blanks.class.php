@@ -2,6 +2,8 @@
 
 /* For licensing terms, see /license.txt */
 
+require_once __DIR__.'/QuestionDefaultScoring.php';
+
 /**
  *  Class FillBlanks.
  *
@@ -140,7 +142,7 @@ class FillBlanks extends Question
                         if (document.getElementById("weighting["+i+"]")) {
                             var value = document.getElementById("weighting["+i+"]").value;
                         } else {
-                            var value = "1";
+                            var value = "'.QuestionDefaultScoring::getCorrectScore(FILL_IN_BLANKS).'";
                         }
                         var blanksWithColor = trimBlanksBetweenSeparator(blanks[i], blankSeparatorStart, blankSeparatorEnd, 1);
 
@@ -381,7 +383,8 @@ class FillBlanks extends Question
 
         if (FILL_IN_BLANKS_COMBINATION === $this->type) {
             //only 1 answer the all deal ...
-            $form->addText('questionWeighting', get_lang('Score'), true, ['value' => 10]);
+            $defaultScore = QuestionDefaultScoring::getCorrectScore(FILL_IN_BLANKS_COMBINATION);
+            $form->addText('questionWeighting', get_lang('Score'), true, ['value' => $defaultScore]);
             if (!empty($this->iid)) {
                 $defaults['questionWeighting'] = $this->weighting;
             }

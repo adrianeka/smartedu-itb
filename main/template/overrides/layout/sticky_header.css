@@ -80,10 +80,8 @@
         background-color: #2C5B8E;
     }
 
-    /* Adjust content padding for mobile to account for fixed header */
-    #cm-content {
-        padding-top: 70px; /* Increased padding to account for fixed header height */
-    }
+    /* Adjust content padding for mobile to account for fixed header height */
+    /* padding-top set by JS */
 
     /* Mobile navbar links */
     .navbar-nav .open .dropdown-menu {
