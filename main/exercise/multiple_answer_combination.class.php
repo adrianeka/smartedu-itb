@@ -4,6 +4,8 @@
 
 use ChamiloSession as Session;
 
+require_once __DIR__.'/QuestionDefaultScoring.php';
+
 /**
  * Class MultipleAnswerCombination.
  *
@@ -80,14 +82,19 @@ class MultipleAnswerCombination extends Question
                 $defaults['weighting['.$i.']'] = float_format($answer->weighting[$i], 1);
                 $defaults['correct['.$i.']'] = $answer->correct[$i];
             } else {
+                // Use default scoring from configuration
+                $correctScore = QuestionDefaultScoring::getCorrectScore(MULTIPLE_ANSWER_COMBINATION);
+                $incorrectScore = QuestionDefaultScoring::getIncorrectScore(MULTIPLE_ANSWER_COMBINATION);
+                
                 $defaults['answer[1]'] = get_lang('DefaultMultipleAnswer2');
                 $defaults['comment[1]'] = get_lang('DefaultMultipleComment2');
                 $defaults['correct[1]'] = true;
-                $defaults['weighting[1]'] = 10;
+                $defaults['weighting[1]'] = $correctScore;
 
                 $defaults['answer[2]'] = get_lang('DefaultMultipleAnswer1');
                 $defaults['comment[2]'] = get_lang('DefaultMultipleComment1');
                 $defaults['correct[2]'] = false;
+                $defaults['weighting[2]'] = $incorrectScore;
             }
 
             $renderer = &$form->defaultRenderer();
@@ -175,6 +182,47 @@ class MultipleAnswerCombination extends Question
         }
 
         $form->setConstants(['nb_answers' => $nb_answers]);
+        
+        // Add JavaScript for auto-fill default scoring - ONLY for new questions (not editing)
+        if (empty($this->iid)) {
+            $correctScore = QuestionDefaultScoring::getCorrectScore(MULTIPLE_ANSWER_COMBINATION);
+            $incorrectScore = QuestionDefaultScoring::getIncorrectScore(MULTIPLE_ANSWER_COMBINATION);
+            
+            $autoFillJS = "
+            <script type='text/javascript'>
+            $(document).ready(function() {
+                // Auto fill default scores for Multiple Answer Combination questions (only for new questions)
+                $('input[type=\"checkbox\"][name*=\"correct[\"]').change(function() {
+                    var checkbox = $(this);
+                    var answerNumber = checkbox.attr('name').match(/\[(\d+)\]/)[1];
+                    var weightingField = $('input[name=\"weighting[1]\"]'); // Only one weighting field for this type
+                    
+                    if (checkbox.is(':checked')) {
+                        // If any checkbox is checked, set to correct score
+                        weightingField.val('{$correctScore}');
+                    } else {
+                        // Check if any other checkboxes are still checked
+                        var hasChecked = $('input[type=\"checkbox\"][name*=\"correct[\"]:checked').length > 0;
+                        if (!hasChecked) {
+                            weightingField.val('{$incorrectScore}');
+                        }
+                    }
+                });
+                
+                // Auto fill on page load for new questions
+                if ($('input[name=\"weighting[1]\"]').val() == '0' || $('input[name=\"weighting[1]\"]').val() == '') {
+                    var hasCheckedBoxes = $('input[type=\"checkbox\"][name*=\"correct[\"]:checked').length > 0;
+                    if (hasCheckedBoxes) {
+                        $('input[name=\"weighting[1]\"]').val('{$correctScore}');
+                    } else {
+                        $('input[name=\"weighting[1]\"]').val('{$incorrectScore}');
+                    }
+                }
+            });
+            </script>";
+            
+            $form->addHtml($autoFillJS);
+        }
     }
 
     /**

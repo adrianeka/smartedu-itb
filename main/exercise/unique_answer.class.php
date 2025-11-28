@@ -5,6 +5,8 @@
 use Chamilo\CourseBundle\Entity\CQuizAnswer;
 use ChamiloSession as Session;
 
+require_once __DIR__.'/QuestionDefaultScoring.php';
+
 /**
  * Class UniqueAnswer.
  *
@@ -161,10 +163,14 @@ class UniqueAnswer extends Question
                 $temp_scenario['lp'.$i] = $lp;
                 $temp_scenario['destination'.$i] = $list_dest;
             } else {
+                // Use default scoring from configuration
+                $correctScore = QuestionDefaultScoring::getCorrectScore(UNIQUE_ANSWER);
+                $incorrectScore = QuestionDefaultScoring::getIncorrectScore(UNIQUE_ANSWER);
+                
                 $defaults['answer[1]'] = get_lang('DefaultUniqueAnswer1');
-                $defaults['weighting[1]'] = 10;
+                $defaults['weighting[1]'] = $correctScore;
                 $defaults['answer[2]'] = get_lang('DefaultUniqueAnswer2');
-                $defaults['weighting[2]'] = 0;
+                $defaults['weighting[2]'] = $incorrectScore;
                 $temp_scenario['destination'.$i] = ['0'];
                 $temp_scenario['lp'.$i] = ['0'];
             }
@@ -226,7 +232,14 @@ class UniqueAnswer extends Question
                     $form->addHtmlEditor('comment['.$i.']', null, null, false, $editor_config);
                     break;
             }
-            $form->addText('weighting['.$i.']', null, null, ['value' => '0']);
+            
+            // Use default scoring if this is a new question
+            $defaultScore = '0';
+            if (empty($this->iid)) {
+                $defaultScore = ($i == 1) ? QuestionDefaultScoring::getCorrectScore(UNIQUE_ANSWER) : QuestionDefaultScoring::getIncorrectScore(UNIQUE_ANSWER);
+            }
+            
+            $form->addText('weighting['.$i.']', null, null, ['value' => $defaultScore]);
             $form->addHtml('</tr>');
         }
 
@@ -280,6 +293,46 @@ class UniqueAnswer extends Question
             }
         }
         $form->setConstants(['nb_answers' => $nb_answers]);
+        
+        // Add JavaScript for auto-fill default scoring - ONLY for new questions (not editing)
+        if (empty($this->iid)) {
+            $correctScore = QuestionDefaultScoring::getCorrectScore(UNIQUE_ANSWER);
+            $incorrectScore = QuestionDefaultScoring::getIncorrectScore(UNIQUE_ANSWER);
+            
+            $autoFillJS = "
+            <script type='text/javascript'>
+            $(document).ready(function() {
+                // Auto fill default scores for Multiple Choice questions (only for new questions)
+                $('input[type=\"radio\"][name=\"correct\"]').change(function() {
+                    var selectedValue = $(this).val();
+                    
+                    // Reset all weighting fields to incorrect score
+                    $('input[name*=\"weighting[\"]').each(function() {
+                        var name = $(this).attr('name');
+                        var answerNumber = name.match(/\[(\d+)\]/)[1];
+                        
+                        if (answerNumber == selectedValue) {
+                            // Set as correct score
+                            $(this).val('{$correctScore}');
+                        } else {
+                            // Set as incorrect score
+                            $(this).val('{$incorrectScore}');
+                        }
+                    });
+                });
+                
+                // Auto fill on page load for new questions
+                if ($('input[name*=\"weighting[\"]').first().val() == '0' || $('input[name*=\"weighting[\"]').first().val() == '') {
+                    var selectedRadio = $('input[type=\"radio\"][name=\"correct\"]:checked');
+                    if (selectedRadio.length > 0) {
+                        selectedRadio.trigger('change');
+                    }
+                }
+            });
+            </script>";
+            
+            $form->addHtml($autoFillJS);
+        }
     }
 
     public function setDirectOptions($i, FormValidator $form, $renderer, $select_lp_id, $select_question)

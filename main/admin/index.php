@@ -353,6 +353,12 @@ if (api_is_platform_admin()) {
         'url' => 'questions.php',
         'label' => get_lang('Questions'),
     ];
+    
+    $items[] = [
+        'class' => 'item-question-default-scoring',
+        'url' => api_get_path(WEB_CODE_PATH).'exercise/default_scoring_admin.php',
+        'label' => 'Default Question Scoring',
+    ];
 
     $blocks['courses']['items'] = $items;
     $blocks['courses']['extra'] = null;

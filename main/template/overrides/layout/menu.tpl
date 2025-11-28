@@ -79,7 +79,19 @@
                 {% endfor %}
             </ul>
             {% if _u.logged == 1 and not user_in_anon_survey %}
-                <ul class="nav navbar-nav navbar-right" style="float:right;">
+                <style>
+                    @media (min-width: 768px) {
+                        .user-menu-desktop {
+                            float: right !important;
+                        }
+                    }
+                    @media (max-width: 767px) {
+                        .user-menu-mobile {
+                            float: none !important;
+                        }
+                    }
+                </style>
+                <ul class="nav navbar-nav navbar-right user-menu-desktop user-menu-mobile">
                     <li class="navbar-text" style="margin-left: 10px; margin-right: 10px; color: #fff; margin-top: 10px; display: flex; align-items: center;">
                         <img class="img-circle" src="{{ _u.avatar_medium }}" alt="{{ _u.complete_name }}" style="width:32px; height:32px; object-fit:cover; margin-right:8px;"/>
                         {{ _u.complete_name }}

@@ -176,15 +176,28 @@ $addImageUrl = api_get_path(WEB_CODE_PATH).'inc/lib/elfinder/filemanager.php?add
                 var order = $(this).sortable("serialize") + "&a=update_question_order&exercise_id=<?php echo $exerciseId; ?>";
                 $.post("<?php echo $ajax_url; ?>", order, function (result) {
                     $("#message").html(result);
+                    // Update question numbers after reordering
+                    updateQuestionNumbers();
                 });
             },
             axis: "y",
             placeholder: "ui-state-highlight", //defines the yellow highlight
-            handle: ".moved", //only the class "moved"
+            handle: ".drag-handle", // Use drag-handle instead of moved
             stop: function () {
                 stop = true;
+                // Update question numbers when drag stops
+                updateQuestionNumbers();
             }
         });
+
+        // Function to update question numbers consistently
+        function updateQuestionNumbers() {
+            var questionNumber = 1;
+            $("#question_list .header_operations").each(function() {
+                $(this).find(".question-number strong").text(questionNumber + ".");
+                questionNumber++;
+            });
+        }
     });
 </script>
 <?php
@@ -246,7 +259,9 @@ if (!$inATest) {
 
         echo '
             <div class="row hidden-xs">
-                <div class="col-sm-5"><strong>'.get_lang('Questions').'</strong></div>
+                <div class="col-sm-1"><strong>&nbsp;</strong></div>
+                <div class="col-sm-1"><strong>No.</strong></div>
+                <div class="col-sm-3"><strong>'.get_lang('Questions').'</strong></div>
                 <div class="col-sm-1 text-center"><strong>'.get_lang('Type').'</strong></div>
                 <div class="col-sm-2"><strong>'.get_lang('Category').'</strong></div>
                 <div class="col-sm-1 text-right"><strong>'.get_lang('Difficulty').'</strong></div>
@@ -259,6 +274,7 @@ if (!$inATest) {
         $category_list = TestCategory::getListOfCategoriesNameForTest($objExercise->iid, false);
 
         if (is_array($questionList)) {
+            $questionNumber = 1; // Initialize question counter
             foreach ($questionList as $id) {
                 // To avoid warning messages.
                 if (!is_numeric($id)) {
@@ -370,10 +386,10 @@ if (!$inATest) {
                     $move = Display::returnFontAwesomeIcon('arrows moved', 1, true);
                 }
 
-                // Question name
+                // Question name (without drag icon)
                 $questionName =
                     '<a href="#" title = "'.$title.'">
-                        '.$move.' '.cut($title, 42).'
+                        '.cut($title, 42).'
                     </a>';
 
                 // Question type
@@ -403,7 +419,13 @@ if (!$inATest) {
                         <div class="header_operations" data-exercise="'.$objExercise->selectId().'"
                             data-question="'.$id.'">
                             <div class="row">
-                                <div class="question col-sm-5 col-xs-12">'
+                                <div class="drag-handle col-sm-1 col-xs-2">
+                                    '.$move.'
+                                </div>
+                                <div class="question-number col-sm-1 col-xs-2">
+                                    <strong>'.$questionNumber.'.</strong>
+                                </div>
+                                <div class="question col-sm-3 col-xs-8">'
                                     .$questionName.'
                                 </div>
                                 <div class="type text-center col-sm-1 col-xs-12">
@@ -432,6 +454,7 @@ if (!$inATest) {
                     </div>
                 ';
                 unset($objQuestionTmp);
+                $questionNumber++; // Increment question number for next question
             }
         }
 

@@ -2,6 +2,8 @@
 
 /* For licensing terms, see /license.txt */
 
+require_once __DIR__.'/QuestionDefaultScoring.php';
+
 /**
  * File containing the FreeAnswer class.
  * This class allows to instantiate an object of type FREE_ANSWER,
@@ -37,7 +39,8 @@ class FreeAnswer extends Question
             $form->setDefaults(['weighting' => float_format($this->weighting, 1)]);
         } else {
             if ($this->isContent == 1) {
-                $form->setDefaults(['weighting' => '10']);
+                $defaultScore = QuestionDefaultScoring::getCorrectScore(FREE_ANSWER);
+                $form->setDefaults(['weighting' => $defaultScore]);
             }
         }
     }

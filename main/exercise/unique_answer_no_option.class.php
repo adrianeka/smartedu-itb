@@ -4,6 +4,8 @@
 
 use ChamiloSession as Session;
 
+require_once __DIR__.'/QuestionDefaultScoring.php';
+
 /**
  * Class UniqueAnswerNoOption
  * Allows to instantiate an object of type UNIQUE_ANSWER (MULTIPLE CHOICE, UNIQUE ANSWER),
@@ -193,7 +195,14 @@ class UniqueAnswerNoOption extends Question
             $form->addHtmlEditor("answer[$i]", '', false, false, $editor_config);
 
             $form->addHtmlEditor("comment[$i]", '', false, false, $editor_config);
-            $form->addElement('text', 'weighting['.$i.']', null, ['style' => 'width: 60px;', 'value' => '0']);
+            
+            // Use default scoring if this is a new question
+            $defaultScore = '0';
+            if (empty($this->iid)) {
+                $defaultScore = ($i == 1) ? QuestionDefaultScoring::getCorrectScore(UNIQUE_ANSWER_NO_OPTION) : QuestionDefaultScoring::getIncorrectScore(UNIQUE_ANSWER_NO_OPTION);
+            }
+            
+            $form->addElement('text', 'weighting['.$i.']', null, ['style' => 'width: 60px;', 'value' => $defaultScore]);
             $form->addElement('html', '</tr>');
             $i++;
         }
@@ -209,7 +218,7 @@ class UniqueAnswerNoOption extends Question
 
         $defaults["counter[$i]"] = '-';
         $defaults['answer['.$i.']'] = get_lang('DontKnow');
-        $defaults['weighting['.$i.']'] = '0';
+        $defaults['weighting['.$i.']'] = QuestionDefaultScoring::getDontKnowScore(UNIQUE_ANSWER_NO_OPTION);
         $defaults['scenario'] = $temp_scenario;
         $renderer = &$form->defaultRenderer();
 
@@ -278,6 +287,50 @@ class UniqueAnswerNoOption extends Question
 
         $form->addElement('hidden', 'nb_answers');
         $form->setConstants(['nb_answers' => $nb_answers]);
+        
+        // Add JavaScript for auto-fill default scoring - ONLY for new questions (not editing)
+        if (empty($this->iid)) {
+            $correctScore = QuestionDefaultScoring::getCorrectScore(UNIQUE_ANSWER_NO_OPTION);
+            $incorrectScore = QuestionDefaultScoring::getIncorrectScore(UNIQUE_ANSWER_NO_OPTION);
+            $dontKnowScore = QuestionDefaultScoring::getDontKnowScore(UNIQUE_ANSWER_NO_OPTION);
+            
+            $autoFillJS = "
+            <script type='text/javascript'>
+            $(document).ready(function() {
+                // Auto fill default scores for Unique Answer No Option questions (only for new questions)
+                $('input[type=\"radio\"][name=\"correct\"]').change(function() {
+                    var selectedValue = $(this).val();
+                    
+                    // Reset all weighting fields based on answer type
+                    $('input[name*=\"weighting[\"]').each(function() {
+                        var name = $(this).attr('name');
+                        var answerNumber = name.match(/\[(\d+)\]/)[1];
+                        
+                        if (answerNumber == selectedValue) {
+                            // Set as correct score
+                            $(this).val('{$correctScore}');
+                        } else if (answerNumber == '666') {
+                            // Set Don't Know option to don't know score
+                            $(this).val('{$dontKnowScore}');
+                        } else {
+                            // Set as incorrect score
+                            $(this).val('{$incorrectScore}');
+                        }
+                    });
+                });
+                
+                // Auto fill on page load for new questions
+                if ($('input[name*=\"weighting[\"]').first().val() == '0' || $('input[name*=\"weighting[\"]').first().val() == '') {
+                    var selectedRadio = $('input[type=\"radio\"][name=\"correct\"]:checked');
+                    if (selectedRadio.length > 0) {
+                        selectedRadio.trigger('change');
+                    }
+                }
+            });
+            </script>";
+            
+            $form->addHtml($autoFillJS);
+        }
     }
 
     /**

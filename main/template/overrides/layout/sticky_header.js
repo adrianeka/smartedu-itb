@@ -11,15 +11,36 @@
         var mainContent = $('#cm-content');
         var stickyClass = 'sticky-active';
         var lastScrollTop = 0;
+        var headerHeight = header.outerHeight();
+
+        // Set initial padding for content
+        if ($(window).width() <= 768) {
+            mainContent.css('padding-top', headerHeight + 'px');
+            header.css('top', '0');
+        }
 
         // Function to handle sticky header behavior
         function handleStickyHeader() {
             var scrollTop = $(window).scrollTop();
+            var isMobile = $(window).width() <= 768;
 
-            if (scrollTop > 0) {
-                header.addClass(stickyClass);
+            if (scrollTop <= 0) {
+                header.removeClass('sticky-hidden');
+                if (isMobile) {
+                    header.css('top', '0');
+                }
+            } else if (scrollTop > lastScrollTop) {
+                // Scrolling down, hide header
+                header.addClass('sticky-hidden');
+                if (isMobile) {
+                    header.css('top', -headerHeight + 'px');
+                }
             } else {
-                header.removeClass(stickyClass);
+                // Scrolling up, show header
+                header.removeClass('sticky-hidden');
+                if (isMobile) {
+                    header.css('top', '0');
+                }
             }
 
             lastScrollTop = scrollTop;
@@ -38,6 +59,12 @@
 
         // Handle window resize for responsive adjustments
         $(window).on('resize', function() {
+            headerHeight = header.outerHeight();
+            if ($(window).width() <= 768) {
+                mainContent.css('padding-top', headerHeight + 'px');
+            } else {
+                mainContent.css('padding-top', ''); // Reset for desktop
+            }
             handleStickyHeader();
         });
 

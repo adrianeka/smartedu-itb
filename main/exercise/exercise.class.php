@@ -2418,8 +2418,12 @@ class Exercise
                 'exerciseAttempts',
                 get_lang('ExerciseAttempts'),
                 null,
-                ['id' => 'exerciseAttempts']
+                ['id' => 'exerciseAttempts', 'min' => '0']
             );
+
+            // Add validation rules for exerciseAttempts
+            $form->addRule('exerciseAttempts', get_lang('Numeric'), 'numeric');
+            $form->addRule('exerciseAttempts', get_lang('ValueTooSmall'), 'min_numeric_length', 0);
 
             // Exercise time limit
             $form->addElement(

@@ -1,94 +1,57 @@
-<?php<?php
+<?php
 
-/* For licensing terms, see /license.txt *//* For licensing terms, see /license.txt */
+/* For licensing terms, see /license.txt */
 
+/**
+ * Custom 404 Error Handler for SmartEdu LMS
+ * Provides user-friendly 404 error pages with attractive design
+ */
 
-
-/**/**
-
- * Enhanced 404 Error Handler for SmartEdu LMS * Custom 404 Error Handler for Chamilo LMS
-
- * Sistem error handling dengan pesan ganda (pengguna dan developer) * Provides user-friendly 404 error pages with attractive design
-
- */ */
-
-
-
-// Include the new SmartEdu error handlerrequire_once __DIR__.'/global.inc.php';
-
-require_once __DIR__.'/main/inc/smartedu_error_handler.php';
-
-// Get the requested URI
-
-// Try to include global.inc.php if available$requestUri = $_SERVER['REQUEST_URI'] ?? '';
-
-if (file_exists(__DIR__.'/main/inc/global.inc.php')) {$requestPath = parse_url($requestUri, PHP_URL_PATH);
-
+// Try to include global.inc.php if available
+if (file_exists(__DIR__.'/main/inc/global.inc.php')) {
     try {
-
-        require_once __DIR__.'/main/inc/global.inc.php';// Determine the type of content that was being accessed
-
-    } catch (Exception $e) {$errorType = 'general';
-
-        error_log("Could not load global.inc.php: " . $e->getMessage());$errorData = [];
-
+        require_once __DIR__.'/main/inc/global.inc.php';
+    } catch (Exception $e) {
+        error_log("Could not load global.inc.php: " . $e->getMessage());
     }
+}
 
-}if (strpos($requestPath, '/course') !== false || strpos($requestPath, '/courses') !== false) {
+// Get the requested URI and analyze the context
+$requestUri = $_SERVER['REQUEST_URI'] ?? '';
+$requestPath = parse_url($requestUri, PHP_URL_PATH);
 
+// Determine the type of content that was being accessed
+$errorType = 'general';
+$errorData = [];
+
+if (strpos($requestPath, '/course') !== false || strpos($requestPath, '/courses') !== false) {
     $errorType = 'course';
-
-// Get the requested URI and analyze the context    $errorData = [
-
-$requestUri = $_SERVER['REQUEST_URI'] ?? '';        'title' => 'Kursus Tidak Ditemukan',
-
-$requestPath = parse_url($requestUri, PHP_URL_PATH);        'icon' => 'fa-graduation-cap',
-
-$technicalMessage = "404 Not Found: " . $requestUri;        'message' => 'Maaf, kursus yang Anda cari tidak tersedia atau mungkin sudah dipindahkan.',
-
+    $errorData = [
+        'title' => 'Kursus Tidak Ditemukan',
+        'icon' => 'fa-graduation-cap',
+        'message' => 'Maaf, kursus yang Anda cari tidak tersedia atau mungkin sudah dipindahkan.',
         'suggestions' => [
-
-// Determine specific 404 context for better user messaging            'Periksa kembali alamat URL yang Anda masukkan',
-
-$errorType = 'file_not_found'; // default            'Kembali ke portal dan cari kursus melalui menu navigasi',
-
+            'Periksa kembali alamat URL yang Anda masukkan',
+            'Kembali ke portal dan cari kursus melalui menu navigasi',
             'Hubungi instruktur jika Anda yakin kursus seharusnya tersedia'
-
-if (strpos($requestPath, '/course') !== false || strpos($requestPath, '/courses') !== false) {        ],
-
-    $technicalMessage .= " (Course context)";        'actions' => [
-
-} elseif (strpos($requestPath, '/exercise') !== false || strpos($requestPath, '/quiz') !== false) {            ['url' => '/user_portal.php', 'text' => 'Portal Saya', 'class' => 'btn-primary'],
-
-    $technicalMessage .= " (Exercise context)";            ['url' => '/main/auth/courses.php', 'text' => 'Lihat Semua Kursus', 'class' => 'btn-default']
-
-} elseif (strpos($requestPath, '/document') !== false) {        ]
-
-    $technicalMessage .= " (Document context)";    ];
-
-} elseif (strpos($requestPath, '/user') !== false) {} elseif (strpos($requestPath, '/exercise') !== false || strpos($requestPath, '/quiz') !== false) {
-
-    $technicalMessage .= " (User context)";    $errorType = 'exercise';
-
-} elseif (strpos($requestPath, '/admin') !== false) {    $errorData = [
-
-    $technicalMessage .= " (Admin context)";        'title' => 'Latihan Tidak Ditemukan',
-
-}        'icon' => 'fa-question-circle',
-
+        ],
+        'actions' => [
+            ['url' => '/user_portal.php', 'text' => 'Portal Saya', 'class' => 'btn-primary'],
+            ['url' => '/main/auth/courses.php', 'text' => 'Lihat Semua Kursus', 'class' => 'btn-default']
+        ]
+    ];
+} elseif (strpos($requestPath, '/exercise') !== false || strpos($requestPath, '/quiz') !== false) {
+    $errorType = 'exercise';
+    $errorData = [
+        'title' => 'Latihan Tidak Ditemukan',
+        'icon' => 'fa-question-circle',
         'message' => 'Latihan atau quiz yang Anda akses tidak ditemukan atau sudah tidak tersedia.',
-
-// Log the 404 for analysis        'suggestions' => [
-
-error_log("404 Error: " . $requestUri . " from " . ($_SERVER['HTTP_REFERER'] ?? 'direct'));            'Pastikan Anda mengakses latihan dari dalam kursus yang tepat',
-
+        'suggestions' => [
+            'Pastikan Anda mengakses latihan dari dalam kursus yang tepat',
             'Periksa apakah latihan masih dalam periode yang ditentukan',
-
-// Render the error page using the new system            'Hubungi instruktur untuk memastikan ketersediaan latihan'
-
-SmartEduErrorHandler::renderErrorPage($errorType, $technicalMessage, 404);        ],
-
-?>        'actions' => [
+            'Hubungi instruktur untuk memastikan ketersediaan latihan'
+        ],
+        'actions' => [
             ['url' => 'javascript:history.back()', 'text' => 'Kembali', 'class' => 'btn-primary'],
             ['url' => '/user_portal.php', 'text' => 'Portal Saya', 'class' => 'btn-default']
         ]

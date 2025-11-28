@@ -121,9 +121,38 @@ $htmlHeadXtra[] = '<script>
         $("#exercise_title").focus();
     }
 
+    function validateAttempts() {
+        var attempts = document.getElementById("exerciseAttempts");
+        if (attempts && attempts.value !== "") {
+            var value = parseInt(attempts.value);
+            if (isNaN(value) || value < 0) {
+                // Show error message first
+                alert("'.addslashes(get_lang('ValueTooSmall')).'");
+                // After user closes the alert, automatically set to 0
+                attempts.value = 0;
+                attempts.focus();
+                return false;
+            }
+        }
+        return true;
+    }
+
     // to correct #4029 Random and number of attempt menu empty added window.onload=advanced_parameters;
     $(function() {
         setFocus();
+        
+        // Add validation for exercise attempts field
+        $("#exerciseAttempts").on("blur change", function() {
+            validateAttempts();
+        });
+        
+        // Add form submission validation
+        $("form[name=\'exercise_admin\']").on("submit", function(e) {
+            if (!validateAttempts()) {
+                e.preventDefault();
+                return false;
+            }
+        });
     });
 </script>';
 

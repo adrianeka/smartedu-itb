@@ -4,6 +4,8 @@
 
 use ChamiloSession as Session;
 
+require_once __DIR__.'/QuestionDefaultScoring.php';
+
 /**
  * Class MultipleAnswerTrueFalse
  * This class allows to instantiate an object of type MULTIPLE_ANSWER
@@ -203,10 +205,14 @@ class MultipleAnswerTrueFalse extends Question
         $renderer->setElementTemplate($wrongInputTemplate, 'option[2]');
         $renderer->setElementTemplate($doubtScoreInputTemplate, 'option[3]');
 
-        // 3 scores
-        $txtOption1 = $form->addElement('text', 'option[1]', get_lang('Correct'), ['class' => 'span1', 'value' => '1']);
-        $txtOption2 = $form->addElement('text', 'option[2]', get_lang('Wrong'), ['class' => 'span1', 'value' => '-0.5']);
-        $txtOption3 = $form->addElement('text', 'option[3]', get_lang('DoubtScore'), ['class' => 'span1', 'value' => '0']);
+        // 3 scores - Use default scoring from configuration
+        $correctScore = QuestionDefaultScoring::getCorrectScore(MULTIPLE_ANSWER_TRUE_FALSE);
+        $incorrectScore = QuestionDefaultScoring::getIncorrectScore(MULTIPLE_ANSWER_TRUE_FALSE);
+        $doubtScore = QuestionDefaultScoring::getDoubtScore(MULTIPLE_ANSWER_TRUE_FALSE);
+        
+        $txtOption1 = $form->addElement('text', 'option[1]', get_lang('Correct'), ['class' => 'span1', 'value' => $correctScore]);
+        $txtOption2 = $form->addElement('text', 'option[2]', get_lang('Wrong'), ['class' => 'span1', 'value' => $incorrectScore]);
+        $txtOption3 = $form->addElement('text', 'option[3]', get_lang('DoubtScore'), ['class' => 'span1', 'value' => $doubtScore]);
 
         $form->addRule('option[1]', get_lang('ThisFieldIsRequired'), 'required');
         $form->addRule('option[2]', get_lang('ThisFieldIsRequired'), 'required');
