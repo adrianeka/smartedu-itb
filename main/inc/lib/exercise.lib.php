@@ -3874,6 +3874,7 @@ EOT;
                     [],
                     ICON_SIZE_MEDIUM
                 );
+                $style = 'background:#e6ffe6;border:3px solid #4CAF50;color:#2e7d32;padding:20px;text-align:center;font-size:1.5em;border-radius:10px;margin:20px 0;';
             } else {
                 $html = get_lang('YouDidNotReachTheMinimumScore');
                 $icon = Display::return_icon(
@@ -3882,14 +3883,15 @@ EOT;
                     [],
                     ICON_SIZE_MEDIUM
                 );
+                $style = 'background:#ffe6e6;border:3px solid #f44336;color:#b71c1c;padding:20px;text-align:center;font-size:1.5em;border-radius:10px;margin:20px 0;';
             }
             $html = Display::tag('h4', $html);
             $html .= Display::tag(
-                'h5',
+                'div',
                 $icon,
-                ['style' => 'width:40px; padding:2px 10px 0px 0px']
+                ['style' => 'width:60px; padding:10px 10px 0px 0px;display:inline-block;vertical-align:middle;']
             );
-            $res = $html;
+            $res = '<div style="'.$style.'">'.$html.'</div>';
         }
 
         return $res;

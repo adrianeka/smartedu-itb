@@ -1645,14 +1645,102 @@ echo '<script>
                 urlExtra = $this.data(\'url\') || null,
                 clicked_num;
 
+            // Tambahkan modal konfirmasi untuk End Test
             if (urlExtra === "end_test") {
-                clicked_num = undefined;
+                // Tampilkan modal konfirmasi bertingkat
+                showEndTestModal(questionId, urlExtra);
+                return false;
             } else {
                 clicked_num = '.$current_question.';
             }
 
             save_now(questionId, urlExtra, clicked_num);
         });
+
+        function showEndTestModal(questionId, urlExtra) {
+            var modalHtml = \'<div class="modal fade" id="endTestModal" tabindex="-1" role="dialog" data-backdrop="static" data-keyboard="false">\' +
+                \'<div class="modal-dialog" role="document">\' +
+                    \'<div class="modal-content">\' +
+                        \'<div class="modal-header bg-warning">\' +
+                            \'<h4 class="modal-title"><i class="fa fa-exclamation-triangle"></i> \' + "'.addslashes(get_lang('Confirmation')).'" + \'</h4>\' +
+                        \'</div>\' +
+                        \'<div class="modal-body text-center">\' +
+                            \'<div class="alert alert-warning">\' +
+                                \'<h5><strong>Anda akan mengakhiri ujian sekarang.</strong></h5>\' +
+                                \'<p>Semua jawaban yang tersimpan akan dihitung sebagai hasil akhir Anda.</p>\' +
+                                \'<p class="text-danger"><strong>Pastikan Anda telah mengecek semua jawaban!</strong></p>\' +
+                            \'</div>\' +
+                        \'</div>\' +
+                        \'<div class="modal-footer">\' +
+                            \'<button type="button" class="btn btn-default" id="cancelEndTest">\' +
+                                \'<i class="fa fa-times"></i> \' + "'.addslashes('Batal').'" + \'</button>\' +
+                            \'<button type="button" class="btn btn-warning" id="confirmEndTest">\' +
+                                \'<i class="fa fa-check"></i> \' + "'.addslashes('Lanjut').'" + \'</button>\' +
+                        \'</div>\' +
+                    \'</div>\' +
+                \'</div>\' +
+            \'</div>\';
+
+            $("#endTestModal").remove();
+
+            $("body").append(modalHtml);
+
+            $("#cancelEndTest").on("click", function() {
+                $("#endTestModal").modal("hide");
+                setTimeout(function() {
+                    $("#endTestModal").remove();
+                }, 300);
+            });
+
+            $("#confirmEndTest").on("click", function() {
+                $("#endTestModal .modal-header").removeClass("bg-warning").addClass("bg-danger");
+                $("#endTestModal .modal-title").html(\'<i class="fa fa-warning"></i> \' + "'.addslashes(get_lang('Konfirmasi Akhir')).'");
+                $("#endTestModal .modal-body").html(
+                    \'<div class="alert alert-danger text-center">\' +
+                        \'<h4><strong>KONFIRMASI AKHIR</strong></h4>\' +
+                        \'<p class="lead">Apakah Anda BENAR-BENAR yakin ingin <strong>MENYELESAIKAN</strong> ujian ini?</p>\' +
+                        \'<p class="text-danger">Setelah ini, Anda tidak dapat mengubah jawaban lagi!</p>\' +
+                    \'</div>\'
+                );
+                $("#endTestModal .modal-footer").html(
+                    \'<button type="button" class="btn btn-default" id="cancelFinal">\' +
+                        \'<i class="fa fa-arrow-left"></i> \' + "'.addslashes('Kembali').'" + \'</button>\' +
+                    \'<button type="button" class="btn btn-danger" id="confirmFinal">\' +
+                        \'<i class="fa fa-check-circle"></i> \' + "'.addslashes('Selesai').'" + \'</button>\'
+                );
+
+
+                $("#cancelFinal").on("click", function() {
+                    $("#endTestModal").modal("hide");
+
+                    setTimeout(function() {
+                        $("#endTestModal").remove();
+
+                        $(".modal-backdrop").remove();
+                        $("body").removeClass("modal-open");
+                        $("body").css("padding-right", "");
+
+                        setTimeout(function() {
+                            showEndTestModal(questionId, urlExtra);
+                        }, 300);
+                    }, 300);
+                });
+
+                $("#confirmFinal").on("click", function() {
+                    $(this).attr("disabled", "disabled").html(\'<i class="fa fa-spinner fa-spin"></i> \' + "'.addslashes(get_lang('Processing')).'");
+                    $("#cancelFinal").attr("disabled", "disabled");
+
+                    // Tutup modal dan lakukan save_now
+                    $("#endTestModal").modal("hide");
+                    setTimeout(function() {
+                        $("#endTestModal").remove();
+                        save_now(questionId, urlExtra, undefined);
+                    }, 500);
+                });
+            });
+
+            $("#endTestModal").modal("show");
+        }
 
         $(\'button[name="validate_all"]\').on(\'touchstart click\', function (e) {
             e.preventDefault();
