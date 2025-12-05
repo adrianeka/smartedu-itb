@@ -728,6 +728,7 @@ if ($is_allowedToEdit || $is_tutor) {
         get_lang('Status'),
         get_lang('ToolLearnpath'),
         get_lang('Actions'),
+        get_lang('AttemptStatus'),
     ];
     $indexIp = 8;
     if ($officialCodeInList === 'true') {
@@ -795,6 +796,25 @@ if ($is_allowedToEdit || $is_tutor) {
         ],
         ['name' => 'lp', 'index' => 'orig_lp_id', 'width' => '60', 'align' => 'left', 'search' => 'false'],
         ['name' => 'actions', 'index' => 'actions', 'width' => '60', 'align' => 'left', 'search' => 'false', 'sortable' => 'false'],
+        [
+            'name' => 'attempt_status',
+            'index' => 'attempt_status',
+            'width' => '40',
+            'align' => 'left',
+            'search' => 'true',
+            'stype' => 'select',
+            'searchoptions' => [
+                'defaultValue' => '',
+                'value' => ':'.get_lang('All').';incomplete:'.get_lang('incomplete').';finished:'.get_lang(
+                    'finished'
+                ),
+            ],
+            'editoptions' => [
+                'value' => ':'.get_lang('All').';incomplete:'.get_lang('incomplete').';finished:'.get_lang(
+                    'finished'
+                ),
+            ],
+        ]
     ];
 
     if ('true' === $officialCodeInList) {

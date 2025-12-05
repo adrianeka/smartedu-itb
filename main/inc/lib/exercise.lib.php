@@ -2859,7 +2859,8 @@ HOTSPOT;
                     orig_lp_id,
                     te.user_ip,
                     corrector,
-                    correction_date";
+                    correction_date,
+                    te.attempt_status";
             }
 
             $sql = " $sql_select
@@ -2991,6 +2992,7 @@ HOTSPOT;
                 for ($i = 0; $i < $sizeof; $i++) {
                     $attempt = $results[$i];
                     $revised = $attempt['revised'];
+                    $attempt_status = $attempt['attempt_status'];
                     $attemptSessionId = (int) $attempt['session_id'];
                     if (false === $searchAllTeacherCourses) {
                         $courseItemInfo = api_get_course_info();
@@ -3188,6 +3190,21 @@ HOTSPOT;
                                     $revisedLabel = Display::label(
                                         get_lang('Ongoing'),
                                         'danger'
+                                    );
+                                    break;
+                            }
+
+                            switch ($attempt_status) {
+                                case "incomplete":
+                                    $attempt_status_label = Display::label(
+                                        get_lang('On Going'),
+                                        'warning'
+                                    );
+                                    break;
+                                case "finished":
+                                    $attempt_status_label = Display::label(
+                                        get_lang('Finished'),
+                                        'success'
                                     );
                                     break;
                             }
@@ -3401,6 +3418,7 @@ HOTSPOT;
                             $attempt['session_access_start_date'] = $sessionStartAccessDate;
                             $attempt['status'] = $revisedLabel;
                             $attempt['score'] = $score;
+                            $attempt['attempt_status'] = $attempt_status_label;
                             $attempt['qualificator_fullname'] = '';
                             $attempt['date_of_qualification'] = '';
                             if (!empty($attempt['corrector'])) {

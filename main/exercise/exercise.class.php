@@ -3498,6 +3498,7 @@ class Exercise
             'exe_duration' => 0,
             'expired_time_control' => $clock_expired_time,
             'questions_to_check' => '',
+            'attempt_status' => 'incomplete',
         ];
 
         return Database::insert($track_exercises, $params);

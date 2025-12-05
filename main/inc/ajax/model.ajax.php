@@ -1647,6 +1647,7 @@ switch ($action) {
                 'status',
                 'lp',
                 'actions',
+                'attempt_status',
                 'exe_result',
                 'revised',
                 'orig_lp_id',
