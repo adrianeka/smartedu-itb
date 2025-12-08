@@ -2385,11 +2385,12 @@ class Exercise
             $form->addGroup($radio_display_cat_name, null, get_lang('QuestionDisplayCategoryName'));
 
             // Hide question title.
-            $group = [
-                $form->createElement('radio', 'hide_question_title', null, get_lang('Yes'), '1'),
-                $form->createElement('radio', 'hide_question_title', null, get_lang('No'), '0'),
-            ];
-            $form->addGroup($group, null, get_lang('HideQuestionTitle'));
+            // $group = [
+            //     $form->createElement('radio', 'hide_question_title', null, get_lang('Yes'), '1'),
+            //     $form->createElement('radio', 'hide_question_title', null, get_lang('No'), '0'),
+            // ];
+            // $form->addGroup($group, null, get_lang('HideQuestionTitle'));
+            $form->addElement('hidden', 'hide_question_title', 0);
 
             $allow = api_get_configuration_value('allow_quiz_show_previous_button_setting');
             if (true === $allow) {

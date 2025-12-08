@@ -166,7 +166,19 @@ class ReadingComprehension extends UniqueAnswer
                 true
             );
         } else {
-            $form->addText('questionName', get_lang('Question'), false);
+            $editorConfig = [
+                'ToolbarSet' => 'TestQuestionDescription',
+                'Height' => '150',
+            ];
+
+            $form->addHtmlEditor(
+                'questionName',
+                get_lang('Question'),
+                false,
+                false,
+                $editorConfig,
+                true
+            );
         }
 
         // hidden values

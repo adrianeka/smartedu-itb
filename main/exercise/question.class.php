@@ -262,14 +262,14 @@ abstract class Question
             $title .= '<h4>#'.$this->course['code'].'-'.$this->iid.'</h4>';
         }
 
-        $title .= $showQuestionTitleHtml ? '' : '<strong>';
+        $title .= $showQuestionTitleHtml ? '' : '<p>';
         $checkIfShowNumberQuestion = $this->getShowHideConfiguration($exerciseId);
         if ($checkIfShowNumberQuestion != 1) {
             $title .= $itemNumber.'. ';
         }
         $title .= $this->selectTitle();
 
-        $title .= $showQuestionTitleHtml ? '' : '</strong>';
+        $title .= $showQuestionTitleHtml ? '' : '</p>';
 
         return Display::div(
             $title,
@@ -1783,7 +1783,19 @@ abstract class Question
                 true
             );
         } else {
-            $form->addElement('text', 'questionName', get_lang('Question'));
+            $editorConfig = [
+                'ToolbarSet' => 'TestQuestionDescription',
+                'Height' => '150',
+            ];
+
+            $form->addHtmlEditor(
+                'questionName',
+                get_lang('Question'),
+                false,
+                false,
+                $editorConfig,
+                true
+            );
         }
 
         $form->addRule('questionName', get_lang('GiveQuestion'), 'required');
@@ -1816,13 +1828,13 @@ abstract class Question
             $form->addButton('btn_create_img', get_lang('AddToEditor'), 'plus', 'info', 'small', 'create_img_link');
         }
 
-        $form->addHtmlEditor(
-            'questionDescription',
-            get_lang('QuestionDescription'),
-            false,
-            false,
-            $editorConfig
-        );
+        // $form->addHtmlEditor(
+        //     'questionDescription',
+        //     get_lang('QuestionDescription'),
+        //     false,
+        //     false,
+        //     $editorConfig
+        // );
 
         if ($this->type != MEDIA_QUESTION) {
             // Advanced parameters.
