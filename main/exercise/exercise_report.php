@@ -728,7 +728,7 @@ if ($is_allowedToEdit || $is_tutor) {
         get_lang('Status'),
         get_lang('ToolLearnpath'),
         get_lang('Actions'),
-        get_lang('AttemptStatus'),
+        get_lang('Status Ujian'),
     ];
     $indexIp = 8;
     if ($officialCodeInList === 'true') {
