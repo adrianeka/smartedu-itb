@@ -636,7 +636,7 @@ foreach ($questionList as $questionId) {
             // AI evaluation status display (teacher only)
             $aiCfgTmp = api_get_configuration_value('ai_evaluation');
             if (!empty($aiCfgTmp['enabled']) && in_array($answerType, [FREE_ANSWER]) ) {
-                require_once __DIR__.'/../inc/lib/ai_evaluation.lib.php';
+                require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
                 
                 // Process pending AI evaluations if any (untuk avoid stuck di pending)
                 $processedCount = 0;

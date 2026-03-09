@@ -252,7 +252,8 @@ $objExercise->forceShowExpectedChoiceColumn = false;
 $objExercise->disableHideCorrectAnsweredQuestions = false;
 
 // AI evaluation queueing (non-blocking)
-require_once __DIR__.'/../inc/lib/ai_evaluation.lib.php';
+$aiLibPath = api_get_path(SYS_PLUGIN_PATH) . 'ai_evaluation/lib/AiEvaluationLib.php';
+require_once $aiLibPath; // ← INI YANG KURANG
 $aiCfg = api_get_configuration_value('ai_evaluation');
 if (!empty($aiCfg['enabled'])) {
     $extraFieldValue = new ExtraFieldValue('question');

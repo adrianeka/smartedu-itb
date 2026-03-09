@@ -1956,14 +1956,30 @@ abstract class Question
                     'filter' => 0,
                 ]);
             }
+
+            // Auto-create expected_answer textarea extrafield
+            $expectedField = $extraField->get_handler_field_info_by_field_variable('expected_answer');
+            if (!$expectedField) {
+                $extraField->save([
+                    'field_type'        => ExtraField::FIELD_TYPE_TEXTAREA,
+                    'variable'          => 'expected_answer',
+                    'display_text'      => 'Jawaban Ekspektasi (untuk AI)',
+                    'default_value'     => '',
+                    'visible_to_self'   => 1,
+                    'visible_to_others' => 0,
+                    'changeable'        => 1,
+                    'filter'            => 0,
+                ]);
+            }
         }
-        
-        // Exclude AI evaluation field for non-FREE_ANSWER questions
-        // This prevents the AI evaluation checkbox from appearing on other question types
+
+        // Exclude AI evaluation fields for non-FREE_ANSWER questions
+        // This prevents the fields from appearing on other question types
         // even if the extrafield already exists in the database
         $excludeFields = [];
         if ($this->type != FREE_ANSWER) {
             $excludeFields[] = 'ai_eval';
+            $excludeFields[] = 'expected_answer';
         }
         
         $extraField->addElements($form, $this->iid, $excludeFields);

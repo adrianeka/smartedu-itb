@@ -4,7 +4,7 @@
 use Chamilo\CoreBundle\Entity\TrackEExercises;
 
 require_once __DIR__.'/../inc/global.inc.php';
-require_once __DIR__.'/../inc/lib/ai_evaluation.lib.php';
+require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
 require_once __DIR__.'/../inc/lib/extra_field_value.lib.php';
 
 api_protect_course_script(true);
