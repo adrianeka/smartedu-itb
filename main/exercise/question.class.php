@@ -2007,6 +2007,50 @@ abstract class Question
                     }
                 }
 
+                function validateBeforeSubmit(e) {
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
+                    if (!cb || !cb.checked) return true;
+
+                    var val = '';
+
+                    // Ambil dari CKEDITOR instance (Chamilo pakai CKEDITOR)
+                    if (typeof CKEDITOR !== 'undefined' && CKEDITOR.instances['extra_expected_answer']) {
+                        val = CKEDITOR.instances['extra_expected_answer'].getData();
+                    } else {
+                        // Fallback textarea biasa
+                        var wrap = document.getElementById('extra_expected_answer');
+                        if (wrap) val = wrap.value || '';
+                    }
+
+                    // Strip HTML tags dan whitespace
+                    val = val.replace(/<[^>]*>/g, '').trim();
+
+                    if (!val) {
+                        e.preventDefault();
+                        e.stopPropagation();
+
+                        var errId = 'ai-expected-error';
+                        if (!document.getElementById(errId)) {
+                            var msg = document.createElement('div');
+                            msg.id = errId;
+                            msg.style.cssText = 'color:#dc3545;font-weight:600;margin-top:8px;padding:8px 12px;background:#fff5f5;border:1px solid #dc3545;border-radius:4px;';
+                            msg.textContent = '⚠️ Jawaban Ekspektasi wajib diisi jika AI Evaluation diaktifkan.';
+                            var submitBtn = document.querySelector('button[type=\"submit\"], input[type=\"submit\"]');
+                            if (submitBtn) submitBtn.parentElement.insertBefore(msg, submitBtn);
+                        }
+
+                        // Scroll ke editor CKEDITOR
+                        var editorContainer = document.querySelector('.cke_editor_extra_expected_answer, #cke_extra_expected_answer');
+                        if (editorContainer) editorContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+                        return false;
+                    }
+
+                    var existing = document.getElementById('ai-expected-error');
+                    if (existing) existing.remove();
+                    return true;
+                }
+
                 document.addEventListener('DOMContentLoaded', function() {
                     toggleExpectedAnswer();
 
@@ -2014,6 +2058,16 @@ abstract class Question
                     if (cb) {
                         cb.addEventListener('change', toggleExpectedAnswer);
                     }
+
+                    // Hook ke semua tombol submit di halaman
+                    document.querySelectorAll('button[type=\"submit\"], input[type=\"submit\"]').forEach(function(btn) {
+                        btn.addEventListener('click', validateBeforeSubmit);
+                    });
+
+                    // Hook ke form submit juga
+                    document.querySelectorAll('form').forEach(function(frm) {
+                        frm.addEventListener('submit', validateBeforeSubmit);
+                    });
                 });
             })();
             </script>

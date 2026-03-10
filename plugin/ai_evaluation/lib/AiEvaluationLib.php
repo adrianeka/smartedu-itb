@@ -255,6 +255,11 @@ class AiEvaluationLib
             $qText          = mb_substr(strip_tags($question->question), 0, 1500);
             $aText          = mb_substr($studentAnswer, 0, 2000);
             $expectedAnswer = mb_substr(trim(strip_tags(self::getExpectedAnswer($qId))), 0, 500);
+
+            // Validasi poin 4: expected_answer wajib ada jika ai_eval diaktifkan
+            if (empty($expectedAnswer)) {
+                throw new Exception('Jawaban ekspektasi belum diisi. Silakan lengkapi soal sebelum penilaian AI dijalankan.');
+            }
             $retryCount     = (int) ($item['retry_count'] ?? 0);
 
             $prompt = $retryCount > 0
@@ -369,11 +374,19 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
 ";
 
         $tpl  = $cfg['prompt_template'] ?? $defaultTpl;
+
+        // Support semua format placeholder
         $repl = [
+            // Format {{double curly}}
             '{{question}}'        => $question,
             '{{answer}}'          => $answer,
             '{{expected_answer}}' => $expectedAnswer ?: 'Tidak disediakan',
             '{{max_score}}'       => $maxScore,
+            // Format {single curly} — dipakai di configuration.php
+            '{question_text}'     => $question,
+            '{student_answer}'    => $answer,
+            '{expected_answer}'   => $expectedAnswer ?: 'Tidak disediakan',
+            '{max_score}'         => $maxScore,
         ];
 
         return strtr($tpl, $repl);
@@ -493,7 +506,10 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
             if (isset($json['score'])) {
                 $score = max(0.0, min((float) $maxScore, (float) $json['score']));
             }
-            if (isset($json['feedback'])) {
+            // Support field 'feedback' dan 'reasoning' (dari prompt configuration.php)
+            if (isset($json['reasoning'])) {
+                $feedback = (string) $json['reasoning'];
+            } elseif (isset($json['feedback'])) {
                 $feedback = (string) $json['feedback'];
             }
 
