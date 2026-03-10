@@ -1940,9 +1940,13 @@ abstract class Question
         }
 
         $extraField = new ExtraField('question');
+        // Baca enabled dari plugin settings via api_get_plugin_setting (built-in Chamilo)
+        // Return 'true' jika dicentang Ya, 'false' jika Tidak, null jika belum pernah disimpan
+        $aiPluginSetting = api_get_plugin_setting('ai_evaluation', 'enabled');
+        $aiEnabled = ($aiPluginSetting === 'true');
+        $aiCfg = $aiEnabled ? (api_get_configuration_value('ai_evaluation') ?: ['enabled' => true]) : [];
         // Auto-create AI evaluation checkbox extrafield if enabled globally and question type is FREE_ANSWER.
-        $aiCfg = api_get_configuration_value('ai_evaluation');
-        if (!empty($aiCfg['enabled']) && $this->type == FREE_ANSWER) {
+        if ($aiEnabled && $this->type == FREE_ANSWER) {
             $aiField = $extraField->get_handler_field_info_by_field_variable('ai_eval');
             if (!$aiField) {
                 $extraField->save([
@@ -1974,19 +1978,67 @@ abstract class Question
             }
         }
         
-        // Exclude AI evaluation field for non-FREE_ANSWER questions
-        // This prevents the AI evaluation checkbox from appearing on other question types
-        // even if the extrafield already exists in the database
+        // Exclude AI evaluation field for non-FREE_ANSWER questions OR jika plugin disabled
         $excludeFields = [];
-        if ($this->type != FREE_ANSWER) {
+        if ($this->type != FREE_ANSWER || !$aiEnabled) {
             $excludeFields[] = 'ai_eval';
             $excludeFields[] = 'expected_answer';
         }
         
         $extraField->addElements($form, $this->iid, $excludeFields);
 
+        // Sembunyikan AI fields jika plugin disabled atau bukan FREE_ANSWER
+        if (!$aiEnabled || $this->type != FREE_ANSWER) {
+            $form->addHtml("
+            <style>
+            /* Hide semua row yang mengandung AI eval fields */
+            .form-group:has(input[name='extra_ai_eval[extra_ai_eval]']),
+            .form-group:has(#extra_expected_answer),
+            tr:has(input[name='extra_ai_eval[extra_ai_eval]']),
+            tr:has(#extra_expected_answer) {
+                display: none !important;
+            }
+            </style>
+            <script>
+            // Jalankan langsung tanpa tunggu DOMContentLoaded
+            (function hideAiFields() {
+                function doHide() {
+                    var selectors = [
+                        'input[name=\"extra_ai_eval[extra_ai_eval]\"]',
+                        'input[name=\"extra_ai_eval\"]',
+                        '#extra_expected_answer',
+                        'textarea[name*=\"expected_answer\"]'
+                    ];
+                    selectors.forEach(function(sel) {
+                        var el = document.querySelector(sel);
+                        if (!el) return;
+                        // Naik ke parent sampai ketemu .form-group atau tr
+                        var p = el;
+                        for (var i = 0; i < 6; i++) {
+                            p = p.parentElement;
+                            if (!p) break;
+                            var tag = p.tagName ? p.tagName.toLowerCase() : '';
+                            var cls = p.className || '';
+                            if (tag === 'tr' || cls.indexOf('form-group') !== -1) {
+                                p.style.setProperty('display', 'none', 'important');
+                                break;
+                            }
+                        }
+                    });
+                }
+                // Jalankan sekarang juga
+                doHide();
+                // Dan lagi setelah DOM selesai (untuk field yang dirender lambat)
+                document.addEventListener('DOMContentLoaded', doHide);
+                // Dan setelah 500ms untuk antisipasi render lambat
+                setTimeout(doHide, 500);
+            })();
+            </script>
+            ");
+        }
+
         // JS: toggle visibility expected_answer berdasarkan ai_eval checkbox
-        if ($this->type == FREE_ANSWER) {
+        if ($this->type == FREE_ANSWER && $aiEnabled) {
             $form->addHtml("
             <script>
             (function() {
@@ -2155,8 +2207,7 @@ abstract class Question
             $extraFieldValues->saveFieldValues($params);
 
             // Simpan expected_answer via AiEvaluationLib jika AI eval aktif
-            $aiCfgCheck = api_get_configuration_value('ai_evaluation');
-            if (!empty($aiCfgCheck['enabled']) && $this->type == FREE_ANSWER) {
+            if ($aiEnabled && $this->type == FREE_ANSWER) {
                 $expectedAnswerVal = trim($form->getSubmitValue('extra_expected_answer') ?? '');
                 if (!empty($expectedAnswerVal)) {
                     require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
