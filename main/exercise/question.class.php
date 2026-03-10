@@ -1957,24 +1957,25 @@ abstract class Question
                 ]);
             }
 
-            // Auto-create expected_answer textarea extrafield
+            // Auto-create expected_answer textarea field
             $expectedField = $extraField->get_handler_field_info_by_field_variable('expected_answer');
             if (!$expectedField) {
                 $extraField->save([
-                    'field_type'        => ExtraField::FIELD_TYPE_TEXTAREA,
-                    'variable'          => 'expected_answer',
-                    'display_text'      => 'Jawaban Ekspektasi (untuk AI)',
-                    'default_value'     => '',
-                    'visible_to_self'   => 1,
-                    'visible_to_others' => 0,
-                    'changeable'        => 1,
-                    'filter'            => 0,
+                    'field_type'         => ExtraField::FIELD_TYPE_TEXTAREA,
+                    'variable'           => 'expected_answer',
+                    'display_text'       => 'Jawaban Ekspektasi (untuk AI)',
+                    'default_value'      => '',
+                    'field_order'        => 2,
+                    'visible_to_self'    => 1,
+                    'visible_to_others'  => 0,
+                    'changeable'         => 1,
+                    'filter'             => 0,
                 ]);
             }
         }
-
-        // Exclude AI evaluation fields for non-FREE_ANSWER questions
-        // This prevents the fields from appearing on other question types
+        
+        // Exclude AI evaluation field for non-FREE_ANSWER questions
+        // This prevents the AI evaluation checkbox from appearing on other question types
         // even if the extrafield already exists in the database
         $excludeFields = [];
         if ($this->type != FREE_ANSWER) {
@@ -1983,6 +1984,41 @@ abstract class Question
         }
         
         $extraField->addElements($form, $this->iid, $excludeFields);
+
+        // JS: toggle visibility expected_answer berdasarkan ai_eval checkbox
+        if ($this->type == FREE_ANSWER) {
+            $form->addHtml("
+            <script>
+            (function() {
+                function toggleExpectedAnswer() {
+                    // Chamilo render checkbox dengan name 'extra_ai_eval[extra_ai_eval]'
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
+
+                    // Cari wrapper expected_answer
+                    var wrap = document.getElementById('extra_expected_answer')
+                             || document.querySelector('textarea[name*=\"expected_answer\"]')
+                             || document.querySelector('input[name*=\"expected_answer\"]');
+
+                    if (wrap) {
+                        var row = wrap.closest('.form-group') || wrap.closest('tr') || wrap.parentElement.parentElement;
+                        if (cb && row) {
+                            row.style.display = cb.checked ? '' : 'none';
+                        }
+                    }
+                }
+
+                document.addEventListener('DOMContentLoaded', function() {
+                    toggleExpectedAnswer();
+
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
+                    if (cb) {
+                        cb.addEventListener('change', toggleExpectedAnswer);
+                    }
+                });
+            })();
+            </script>
+            ");
+        }
 
         // default values
 
@@ -2063,6 +2099,16 @@ abstract class Question
 
             $extraFieldValues = new ExtraFieldValue('question');
             $extraFieldValues->saveFieldValues($params);
+
+            // Simpan expected_answer via AiEvaluationLib jika AI eval aktif
+            $aiCfgCheck = api_get_configuration_value('ai_evaluation');
+            if (!empty($aiCfgCheck['enabled']) && $this->type == FREE_ANSWER) {
+                $expectedAnswerVal = trim($form->getSubmitValue('extra_expected_answer') ?? '');
+                if (!empty($expectedAnswerVal)) {
+                    require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
+                    AiEvaluationLib::saveExpectedAnswer($this->iid, $expectedAnswerVal);
+                }
+            }
         }
     }
 

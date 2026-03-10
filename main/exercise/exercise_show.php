@@ -635,41 +635,55 @@ foreach ($questionList as $questionId) {
 
             // AI evaluation status display (teacher only)
             $aiCfgTmp = api_get_configuration_value('ai_evaluation');
-            if (!empty($aiCfgTmp['enabled']) && in_array($answerType, [FREE_ANSWER]) ) {
+            if (!empty($aiCfgTmp['enabled']) && in_array($answerType, [FREE_ANSWER])) {
                 require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
-                
-                // Process pending AI evaluations if any (untuk avoid stuck di pending)
-                $processedCount = 0;
-                for ($i = 0; $i < 2; $i++) { // Maksimal 2 items untuk avoid timeout
-                    $processed = AiEvaluationLib::processOne();
-                    if (!$processed) break;
-                    $processedCount++;
+
+                // Process pending jika ada (max 2 untuk avoid timeout)
+                for ($i = 0; $i < 2; $i++) {
+                    if (!AiEvaluationLib::processOne()) break;
                 }
-                
-                $aiRow = AiEvaluationLib::getStatus($id, $questionId);
-                if ($aiRow) {
-                    $statusLabel = ucfirst($aiRow['status']);
-                    $aiInfo = '';
-                    if ($aiRow['status'] === 'pending') {
-                        $aiInfo = get_lang('AI evaluation pending...');
-                        if ($processedCount > 0) {
-                            $aiInfo .= ' (Processing '.$processedCount.' items...)';
+
+                $aiTbl = Database::get_main_table('ai_evaluation_queue');
+                $aiRes = Database::query(
+                    "SELECT * FROM $aiTbl WHERE exe_id = $id AND question_id = $questionId LIMIT 1"
+                );
+                if (Database::num_rows($aiRes)) {
+                    $aiRow      = Database::fetch_array($aiRes, 'ASSOC');
+                    $aiStatus   = $aiRow['status'] ?? 'pending';
+                    $aiScore    = $aiRow['ai_score'] ?? null;
+                    $aiFeedback = $aiRow['ai_feedback'] ?? '';
+
+                    $badgeMap = [
+                        'pending'   => ['warning', '⏳ Menunggu Penilaian AI'],
+                        'running'   => ['info',    '🔄 Sedang Dinilai AI'],
+                        'completed' => ['success', '✅ Dinilai AI'],
+                        'error'     => ['danger',  '❌ Gagal, Perlu Review Manual'],
+                    ];
+                    [$badgeType, $badgeText] = $badgeMap[$aiStatus] ?? ['default', ucfirst($aiStatus)];
+
+                    echo '<div style="margin:8px 0;">';
+                    echo '<span class="badge badge-'.$badgeType.'">'.htmlspecialchars($badgeText).'</span>';
+
+                    if ($aiStatus === 'completed' && $aiScore !== null) {
+                        echo '<div style="border-left:4px solid #28a745;padding:10px;margin-top:8px;background:#f9fff9;border-radius:4px;">';
+                        echo '<strong>🤖 Hasil Penilaian AI</strong><br>';
+                        echo 'Skor : <b>'.htmlspecialchars((string)$aiScore).'</b> / '.htmlspecialchars((string)$questionWeighting).'<br>';
+                        if ($aiFeedback) {
+                            echo '<div style="margin-top:8px;padding:8px;background:rgba(0,0,0,0.04);border-radius:3px;">';
+                            echo '<strong>Feedback AI:</strong><br>';
+                            echo nl2br(htmlspecialchars($aiFeedback));
+                            echo '</div>';
                         }
-                    } elseif ($aiRow['status'] === 'running') {
-                        $aiInfo = get_lang('AI evaluation in progress...');
-                    } elseif ($aiRow['status'] === 'completed') {
-                        $scoreFrag = '';
-                        if (!empty($aiRow['ai_score'])) {
-                            $scoreFrag = ' ('.get_lang('Score').': '.floatval($aiRow['ai_score']).')';
-                        }
-                        $aiInfo = get_lang('AI suggestion ready').$scoreFrag;
-                    } elseif ($aiRow['status'] === 'error') {
-                        $aiInfo = get_lang('AI evaluation error').': '.Security::remove_XSS(substr($aiRow['error_message'],0,120));
+                        echo '</div>';
                     }
-                    echo '<div class="alert alert-info" style="margin-top:5px;">'
-                        .'<strong>AI:</strong> '.Security::remove_XSS($aiInfo)
-                        .' <small>'.Security::remove_XSS($statusLabel).'</small>'
-                        .'</div>';
+
+                    if ($aiStatus === 'error') {
+                        echo '<div style="border-left:4px solid #dc3545;padding:10px;margin-top:8px;background:#fff5f5;border-radius:4px;">';
+                        echo '❌ AI tidak dapat menilai jawaban ini. Silakan nilai secara manual.';
+                        echo '</div>';
+                    }
+
+                    echo '</div>';
                 }
             }
 
