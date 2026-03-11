@@ -649,9 +649,10 @@ foreach ($questionList as $questionId) {
                 );
                 if (Database::num_rows($aiRes)) {
                     $aiRow      = Database::fetch_array($aiRes, 'ASSOC');
-                    $aiStatus   = $aiRow['status'] ?? 'pending';
-                    $aiScore    = $aiRow['ai_score'] ?? null;
-                    $aiFeedback = $aiRow['ai_feedback'] ?? '';
+                    $aiStatus    = $aiRow['status'] ?? 'pending';
+                    $aiScore     = $aiRow['ai_score'] ?? null;
+                    $aiFeedback  = $aiRow['ai_feedback'] ?? '';
+                    $aiConf      = $aiRow['confidence_score'] ?? null;
 
                     $badgeMap = [
                         'pending'   => ['warning', '⏳ Menunggu Penilaian AI'],
@@ -668,6 +669,11 @@ foreach ($questionList as $questionId) {
                         echo '<div style="border-left:4px solid #28a745;padding:10px;margin-top:8px;background:#f9fff9;border-radius:4px;">';
                         echo '<strong>🤖 Hasil Penilaian AI</strong><br>';
                         echo 'Skor : <b>'.htmlspecialchars((string)$aiScore).'</b> / '.htmlspecialchars((string)$questionWeighting).'<br>';
+                        if ($aiConf !== null) {
+                            $confPct = round((float)$aiConf * 100);
+                            $confColor = $confPct >= 80 ? '#28a745' : ($confPct >= 50 ? '#fd7e14' : '#dc3545');
+                            echo '<small style="color:'.$confColor.';">Confidence AI: <b>'.$confPct.'%</b></small><br>';
+                        }
                         if ($aiFeedback) {
                             echo '<div style="margin-top:8px;padding:8px;background:rgba(0,0,0,0.04);border-radius:3px;">';
                             echo '<strong>Feedback AI:</strong><br>';

@@ -32,8 +32,9 @@ class AiEvaluationLib
             requested_at  DATETIME      NOT NULL,
             started_at    DATETIME      DEFAULT NULL,
             completed_at  DATETIME      DEFAULT NULL,
-            ai_score      DECIMAL(10,2) DEFAULT NULL,
-            ai_feedback   TEXT          NULL,
+            ai_score          DECIMAL(10,2) DEFAULT NULL,
+            confidence_score  DECIMAL(4,3)  DEFAULT NULL,
+            ai_feedback       TEXT          NULL,
             raw_response  LONGTEXT      NULL,
             error_message TEXT          NULL,
             retry_count   INT           NOT NULL DEFAULT 0,
@@ -284,13 +285,14 @@ class AiEvaluationLib
 
             // Simpan ke queue
             Database::update($tbl, [
-                'status'        => $statusFinal,
-                'completed_at'  => api_get_utc_datetime(),
-                'ai_score'      => $parsed['score'],
-                'ai_feedback'   => $parsed['feedback'],
-                'raw_response'  => $apiResult,
-                'error_message' => $errorMsg,
-                'retry_count'   => $retryCount,
+                'status'           => $statusFinal,
+                'completed_at'     => api_get_utc_datetime(),
+                'ai_score'         => $parsed['score'],
+                'confidence_score' => $parsed['confidence'] ?? null,
+                'ai_feedback'      => $parsed['feedback'],
+                'raw_response'     => $apiResult,
+                'error_message'    => $errorMsg,
+                'retry_count'      => $retryCount,
             ], ['id = ?' => [$item['id']]]);
 
             // Simpan skor ke attempt jika completed
@@ -361,17 +363,46 @@ class AiEvaluationLib
         float $maxScore,
         string $expectedAnswer = ''
     ): string {
-        $defaultTpl = "Anda adalah evaluator esai akademik tingkat lanjut.
-Soal: {question_text}
-Jawaban Ekspektasi: {expected_answer}
-Jawaban Siswa: {student_answer}
-Instruksi Evaluasi:
-Identifikasi ide pokok dari Jawaban Ekspektasi.
-Identifikasi ide pokok dari Jawaban Siswa.
-Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi. Perhatikan struktur makna dan logika kalimatnya, BUKAN hanya keberadaan kata kunci. Jika siswa merangkai kata kunci dengan logika yang salah atau terbalik, berikan penalti yang besar.
-Tentukan skor akhir (0-{max_score}) berdasarkan seberapa banyak informasi yang cocok dan logis. dan jangan takut untuk memberikan skor rendah jika jawaban siswa tidak memenuhi ekspektasi, bahkan jika ada beberapa kata kunci yang cocok.
-Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut: { \"score\": number, \"reasoning\": \"langkah-langkah evaluasi singkat Anda hingga mencapai skor ini\", \"confidence\": decimal }
-";
+        $defaultTpl = "Anda adalah evaluator esai akademik yang ketat dan objektif.
+
+SOAL:
+{question_text}
+
+JAWABAN EKSPEKTASI (kunci jawaban):
+{expected_answer}
+
+JAWABAN SISWA:
+{student_answer}
+
+LANGKAH EVALUASI:
+1. Ekstrak semua ide pokok dari Jawaban Ekspektasi.
+2. Periksa satu per satu apakah ide tersebut ada di Jawaban Siswa dengan logika dan makna yang BENAR.
+3. Jika siswa menyebut kata kunci tapi logikanya salah atau terbalik, JANGAN beri poin.
+4. Hitung persentase poin yang terpenuhi, lalu kalikan dengan {max_score}.
+
+RUBRIK SKOR:
+- 100%: Semua ide pokok ada, logika benar, penjelasan lengkap.
+- 75%: Sebagian besar ide pokok ada dan logika benar, ada 1-2 poin minor yang kurang.
+- 50%: Hanya setengah ide pokok yang benar, atau ada kekeliruan logika signifikan.
+- 25%: Hanya sedikit poin relevan, banyak yang salah atau tidak ada.
+- 0%: Jawaban tidak relevan, kosong, atau logika sepenuhnya terbalik.
+
+OUTPUT wajib JSON dengan SEMUA field berikut (jangan ada yang dilewati):
+{
+  \"confidence\": <nilai 0.0-1.0, WAJIB diisi>,
+  \"score\": <angka 0-{max_score}>,
+  \"reasoning\": \"<ringkasan evaluasi: poin apa yang terpenuhi dan tidak>\",
+  \"feedback\": \"<komentar konstruktif untuk siswa>\",
+  \"missing_points\": [\"<poin ekspektasi yang tidak dijawab siswa>\"]
+}
+
+Aturan confidence:
+- 0.9-1.0: Jawaban SANGAT jelas benar atau SANGAT jelas salah
+- 0.6-0.8: Jawaban cukup jelas tapi ada ambiguitas minor
+- 0.3-0.5: Jawaban ambigu, bisa diinterpretasi dua cara
+- 0.0-0.2: Sangat tidak yakin, jawaban ekspektasi tidak jelas
+
+PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
         $tpl  = $cfg['prompt_template'] ?? $defaultTpl;
 
@@ -444,7 +475,7 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
                 if (false === strpos($endpoint, 'key=')) {
                     $endpoint .= (strpos($endpoint, '?') === false ? '?' : '&') . 'key=' . $apiKey;
                 }
-                $prompt = "Return ONLY compact JSON {\"score\": <number>, \"feedback\": \"text\"}. No explanation outside JSON.\n\n" . $prompt;
+                $prompt = "Return ONLY compact JSON {\"score\": <number>, \"feedback\": \"text\", \"confidence\": <decimal>}. No explanation outside JSON.\n\n" . $prompt;
                 $body   = json_encode([
                     'contents'         => [['role' => 'user', 'parts' => [['text' => $prompt]]]],
                     'generationConfig' => [
@@ -490,6 +521,7 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
         $feedback = '';
         $empty    = false;
         $json     = json_decode($raw, true);
+        $confidence = null;
 
         if (is_array($json)) {
             // Handle Gemini nested response
@@ -506,11 +538,32 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
             if (isset($json['score'])) {
                 $score = max(0.0, min((float) $maxScore, (float) $json['score']));
             }
-            // Support field 'feedback' dan 'reasoning' (dari prompt configuration.php)
+            // Support field feedback, reasoning, missing_points
+            $feedbackParts = [];
             if (isset($json['reasoning'])) {
-                $feedback = (string) $json['reasoning'];
+                $feedbackParts[] = (string) $json['reasoning'];
             } elseif (isset($json['feedback'])) {
-                $feedback = (string) $json['feedback'];
+                $feedbackParts[] = (string) $json['feedback'];
+            }
+            // Gabungkan feedback + reasoning jika keduanya ada
+            if (isset($json['feedback']) && isset($json['reasoning']) && $json['feedback'] !== $json['reasoning']) {
+                $feedbackParts = [(string) $json['feedback']];
+            }
+            // Tambahkan missing_points ke feedback
+            if (!empty($json['missing_points']) && is_array($json['missing_points'])) {
+                $missing = array_filter($json['missing_points']);
+                if (!empty($missing)) {
+                    $feedbackParts[] = "Poin yang belum terjawab: " . implode("; ", $missing);
+                }
+            }
+            // Tambahkan confidence ke feedback jika ada
+            if (isset($json['confidence'])) {
+                $confidence = (float) $json['confidence'];
+                $confPct = round($confidence * 100);
+                $feedbackParts[] = "Confidence AI: {$confPct}%";
+            }
+            if (!empty($feedbackParts)) {
+                $feedback = implode("\n", $feedbackParts);
             }
 
             if (!isset($json['score']) && isset($json['candidates'])) {
@@ -528,14 +581,22 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
             }
         }
 
+        // Fallback regex confidence jika JSON terpotong
+        if ($confidence === null) {
+            if (preg_match('/"confidence"\s*:\s*([0-9.]+)/i', $raw, $m)) {
+                $confidence = max(0.0, min(1.0, (float) $m[1]));
+            }
+        }
+
         if (!$feedback) {
             $feedback = mb_substr(strip_tags($raw), 0, 300);
         }
 
         return [
-            'score'    => $score,
-            'feedback' => $feedback,
-            'empty'    => $empty,
+            'score'      => $score,
+            'feedback'   => $feedback,
+            'confidence' => $confidence,
+            'empty'      => $empty,
         ];
     }
 }
