@@ -1976,6 +1976,22 @@ abstract class Question
                     'filter'             => 0,
                 ]);
             }
+
+            // Auto-create ai_auto_grade checkbox field
+            $autoGradeField = $extraField->get_handler_field_info_by_field_variable('ai_auto_grade');
+            if (!$autoGradeField) {
+                $extraField->save([
+                    'field_type'        => ExtraField::FIELD_TYPE_CHECKBOX,
+                    'variable'          => 'ai_auto_grade',
+                    'display_text'      => 'Otomatis Kirim Nilai AI ke Siswa',
+                    'default_value'     => '0',
+                    'field_order'       => 3,
+                    'visible_to_self'   => 1,
+                    'visible_to_others' => 0,
+                    'changeable'        => 1,
+                    'filter'            => 0,
+                ]);
+            }
         }
         
         // Exclude AI evaluation field for non-FREE_ANSWER questions OR jika plugin disabled
@@ -1983,6 +1999,7 @@ abstract class Question
         if ($this->type != FREE_ANSWER || !$aiEnabled) {
             $excludeFields[] = 'ai_eval';
             $excludeFields[] = 'expected_answer';
+            $excludeFields[] = 'ai_auto_grade';
         }
         
         $extraField->addElements($form, $this->iid, $excludeFields);
@@ -2055,6 +2072,16 @@ abstract class Question
                         var row = wrap.closest('.form-group') || wrap.closest('tr') || wrap.parentElement.parentElement;
                         if (cb && row) {
                             row.style.display = cb.checked ? '' : 'none';
+                        }
+                    }
+
+                    // Toggle ai_auto_grade ikut ai_eval
+                    var autoGradeEl = document.querySelector('input[name=\"extra_ai_auto_grade[extra_ai_auto_grade]\"]')
+                                   || document.querySelector('input[name*=\"ai_auto_grade\"]');
+                    if (autoGradeEl) {
+                        var autoRow = autoGradeEl.closest('.form-group') || autoGradeEl.closest('tr') || autoGradeEl.parentElement.parentElement;
+                        if (cb && autoRow) {
+                            autoRow.style.display = cb.checked ? '' : 'none';
                         }
                     }
                 }

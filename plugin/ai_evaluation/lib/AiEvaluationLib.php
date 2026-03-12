@@ -295,22 +295,82 @@ class AiEvaluationLib
                 'retry_count'      => $retryCount,
             ], ['id = ?' => [$item['id']]]);
 
-            // Simpan skor ke attempt jika completed
+            // Simpan skor ke attempt berdasarkan confidence
             if ($statusFinal === 'completed') {
-                $teacherComment = '<p>[Reviewed by AI]</p>'
-                    . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
+                $confidence   = $parsed['confidence'] ?? null;
+                $autoValidate = false;
 
-                Database::update(
-                    $attemptTable,
-                    [
-                        'teacher_comment' => $teacherComment,
-                        'marks'           => $parsed['score'],
-                    ],
-                    ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
-                );
+                // Cek apakah soal ini punya ai_auto_grade diaktifkan
+                $extraFieldVal  = new ExtraFieldValue('question');
+                $autoGradeVal   = $extraFieldVal->get_values_by_handler_and_field_variable($qId, 'ai_auto_grade');
+                $aiAutoGrade    = !empty($autoGradeVal['value']) && $autoGradeVal['value'] == 1;
+
+                if (!$aiAutoGrade) {
+                    // ai_auto_grade tidak diaktifkan → jangan update teacher_comment/marks
+                    // Feedback AI tersimpan di ai_evaluation_queue.ai_feedback untuk ditampilkan ke guru saja
+                    if ($debug) {
+                        echo "[AI-EVAL] ai_auto_grade=off, skip update attempt for exe=$exeId q=$qId\n";
+                    }
+                } elseif ($confidence === null || $confidence > 0.8) {
+                    // Confidence tinggi > 80% -> langsung simpan + auto validate
+                    $teacherComment = '<p>[Dinilai AI - Confidence Tinggi]</p>'
+                        . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
+                    Database::update($attemptTable,
+                        ['teacher_comment' => $teacherComment, 'marks' => $parsed['score']],
+                        ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
+                    );
+                    $autoValidate = true;
+
+                } elseif ($confidence >= 0.6) {
+                    // Confidence sedang 60-80% -> simpan + ragu-ragu + auto validate
+                    $confPct = round($confidence * 100);
+                    $teacherComment = '<p>[Dinilai AI - Perlu Verifikasi (Confidence: ' . $confPct . '%)]</p>'
+                        . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
+                    Database::update($attemptTable,
+                        ['teacher_comment' => $teacherComment, 'marks' => $parsed['score']],
+                        ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
+                    );
+                    $autoValidate = true;
+
+                } else {
+                    // Confidence rendah < 60% -> flag, jangan auto validate
+                    $confPct = round($confidence * 100);
+                    $teacherComment = '<p>[Dinilai AI - Perlu Review Manual (Confidence: ' . $confPct . '%)]</p>'
+                        . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
+                    Database::update($attemptTable,
+                        ['teacher_comment' => $teacherComment],
+                        ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
+                    );
+                    Database::update($tbl, ['status' => 'flagged'], ['id = ?' => [$item['id']]]);
+                }
+
+                // Auto validate: hitung total skor semua soal lalu update exe_result
+                // + insert ke track_e_attempt_recording agar Chamilo anggap "Validated"
+                if ($autoValidate) {
+                    $totalRes   = Database::query("SELECT SUM(marks) as total FROM $attemptTable WHERE exe_id = $exeId");
+                    $totalRow   = Database::fetch_array($totalRes, 'ASSOC');
+                    $totalScore = (float) ($totalRow['total'] ?? 0);
+                    Database::query("UPDATE $trackTable SET exe_result = $totalScore WHERE exe_id = $exeId");
+
+                    // Insert recording per soal agar $revised = 1 di exercise_result.class.php
+                    // Chamilo cek: SELECT dari track_e_attempt_recording WHERE author != '' AND exe_id = X
+                    $recordingTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_ATTEMPT_RECORDING);
+                    $sessionId = (int) api_get_session_id();
+                    $aiUserId  = 0; // 0 = sistem AI, bukan user manusia — tapi harus != '' (int 0 lolos karena kolom int)
+
+                    // Cek apakah sudah ada recording untuk exe_id ini
+                    $checkRes = Database::query("SELECT id FROM $recordingTable WHERE exe_id = $exeId AND question_id = $qId LIMIT 1");
+                    if (Database::num_rows($checkRes) === 0) {
+                        $feedbackEscaped = Database::escape_string($parsed['feedback'] ?? '');
+                        Database::query("INSERT INTO $recordingTable 
+                            (exe_id, question_id, marks, insert_date, author, teacher_comment, session_id)
+                            VALUES ($exeId, $qId, {$parsed['score']}, NOW(), 1, '$feedbackEscaped', $sessionId)");
+                    }
+                }
 
                 if ($debug) {
-                    echo "[AI-EVAL] Score={$parsed['score']} saved for exe=$exeId q=$qId\n";
+                    $conf = $parsed['confidence'] ?? 'null';
+                    echo "[AI-EVAL] Score={$parsed['score']} confidence={$conf} autoValidate=" . ($autoValidate ? 'yes' : 'no') . " exe=$exeId q=$qId\n";
                 }
             }
         } catch (Exception $e) {
@@ -556,11 +616,10 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
                     $feedbackParts[] = "Poin yang belum terjawab: " . implode("; ", $missing);
                 }
             }
-            // Tambahkan confidence ke feedback jika ada
+            // Tambahkan confidence ke feedback jika ada — TIDAK dimasukkan ke feedbackParts
+            // karena sudah ditampilkan terpisah via confidence_score di exercise_show
             if (isset($json['confidence'])) {
                 $confidence = (float) $json['confidence'];
-                $confPct = round($confidence * 100);
-                $feedbackParts[] = "Confidence AI: {$confPct}%";
             }
             if (!empty($feedbackParts)) {
                 $feedback = implode("\n", $feedbackParts);

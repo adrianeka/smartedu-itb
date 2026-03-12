@@ -638,6 +638,9 @@ foreach ($questionList as $questionId) {
             if (!empty($aiCfgTmp['enabled']) && in_array($answerType, [FREE_ANSWER])) {
                 require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
 
+                // Daftarkan soal ke queue jika belum ada
+                AiEvaluationLib::queue($id, $questionId, $student_id, (float) $questionWeighting);
+
                 // Process pending jika ada (max 2 untuk avoid timeout)
                 for ($i = 0; $i < 2; $i++) {
                     if (!AiEvaluationLib::processOne()) break;
@@ -658,6 +661,7 @@ foreach ($questionList as $questionId) {
                         'pending'   => ['warning', '⏳ Menunggu Penilaian AI'],
                         'running'   => ['info',    '🔄 Sedang Dinilai AI'],
                         'completed' => ['success', '✅ Dinilai AI'],
+                        'flagged'   => ['danger',  '🚩 Perlu Review Manual'],
                         'error'     => ['danger',  '❌ Gagal, Perlu Review Manual'],
                     ];
                     [$badgeType, $badgeText] = $badgeMap[$aiStatus] ?? ['default', ucfirst($aiStatus)];
@@ -665,14 +669,22 @@ foreach ($questionList as $questionId) {
                     echo '<div style="margin:8px 0;">';
                     echo '<span class="badge badge-'.$badgeType.'">'.htmlspecialchars($badgeText).'</span>';
 
-                    if ($aiStatus === 'completed' && $aiScore !== null) {
-                        echo '<div style="border-left:4px solid #28a745;padding:10px;margin-top:8px;background:#f9fff9;border-radius:4px;">';
+                    if (in_array($aiStatus, ['completed', 'flagged']) && $aiScore !== null) {
+                        $borderColor = $aiStatus === 'flagged' ? '#dc3545' : '#28a745';
+                        $bgColor     = $aiStatus === 'flagged' ? '#fff5f5' : '#f9fff9';
+                        echo '<div style="border-left:4px solid '.$borderColor.';padding:10px;margin-top:8px;background:'.$bgColor.';border-radius:4px;">';
                         echo '<strong>🤖 Hasil Penilaian AI</strong><br>';
                         echo 'Skor : <b>'.htmlspecialchars((string)$aiScore).'</b> / '.htmlspecialchars((string)$questionWeighting).'<br>';
                         if ($aiConf !== null) {
-                            $confPct = round((float)$aiConf * 100);
-                            $confColor = $confPct >= 80 ? '#28a745' : ($confPct >= 50 ? '#fd7e14' : '#dc3545');
-                            echo '<small style="color:'.$confColor.';">Confidence AI: <b>'.$confPct.'%</b></small><br>';
+                            $confPct   = round((float)$aiConf * 100);
+                            $confColor = $confPct > 80 ? '#28a745' : ($confPct >= 60 ? '#fd7e14' : '#dc3545');
+                            $confLabel = $confPct > 80 ? 'Tinggi' : ($confPct >= 60 ? 'Sedang - Perlu Verifikasi' : 'Rendah - Perlu Review Manual');
+                            echo '<small style="color:'.$confColor.';">Confidence AI: <b>'.$confPct.'%</b> ('.$confLabel.')</small><br>';
+                        }
+                        if ($aiStatus === 'flagged') {
+                            echo '<div style="margin-top:6px;padding:6px 8px;background:#f8d7da;border-radius:3px;font-size:0.9em;">';
+                            echo '⚠️ Skor AI <b>belum dikirim ke siswa</b>. Silakan nilai secara manual atau override skor di bawah.';
+                            echo '</div>';
                         }
                         if ($aiFeedback) {
                             echo '<div style="margin-top:8px;padding:8px;background:rgba(0,0,0,0.04);border-radius:3px;">';
@@ -915,6 +927,15 @@ foreach ($questionList as $questionId) {
         $check = $objQuestionTmp->isQuestionWaitingReview($scoreToReview);
         if ($check === false) {
             $countPendingQuestions++;
+        }
+
+        // Set revised = true jika sudah ada marks (dinilai AI atau manual)
+        if ($my_total_score > 0 || !empty($score['comments'])) {
+            $score['revised'] = true;
+            // Kurangi countPendingQuestions yang mungkin sudah ditambah
+            if ($check === false) {
+                $countPendingQuestions--;
+            }
         }
     }
 

@@ -55,3 +55,15 @@ if (empty($existExpected)) {
         'changeable'      => 1,
     ]);
 }
+
+// field ai_auto_grade (checkbox)
+$existAutoGrade = $extraField->get_handler_field_info_by_field_variable('ai_auto_grade');
+if (empty($existAutoGrade)) {
+    $extraField->save([
+        'field_type'      => ExtraField::FIELD_TYPE_CHECKBOX,
+        'variable'        => 'ai_auto_grade',
+        'display_text'    => 'Otomatis Kirim Nilai AI ke Siswa',
+        'visible_to_self' => 1,
+        'changeable'      => 1,
+    ]);
+}
