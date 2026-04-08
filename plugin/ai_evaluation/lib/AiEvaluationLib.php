@@ -13,6 +13,10 @@
 class AiEvaluationLib
 {
     public const TABLE = 'ai_evaluation_queue';
+    private const DEFAULT_MAX_CONCURRENT_RUNNING = 5;
+    private const DEFAULT_RETRY_DELAY_SECONDS = 30;
+    private const DEFAULT_MAX_RETRY_DELAY_SECONDS = 300;
+    private const DEFAULT_RUNNING_TIMEOUT_MINUTES = 10;
 
     // =========================================================================
     // BOOTSTRAP
@@ -32,16 +36,35 @@ class AiEvaluationLib
             requested_at  DATETIME      NOT NULL,
             started_at    DATETIME      DEFAULT NULL,
             completed_at  DATETIME      DEFAULT NULL,
+            next_attempt_at DATETIME    DEFAULT NULL,
+            last_error_at DATETIME      DEFAULT NULL,
             ai_score          DECIMAL(10,2) DEFAULT NULL,
             confidence_score  DECIMAL(4,3)  DEFAULT NULL,
             ai_feedback       TEXT          NULL,
             raw_response  LONGTEXT      NULL,
             error_message TEXT          NULL,
             retry_count   INT           NOT NULL DEFAULT 0,
-            UNIQUE KEY uq_exe_question (exe_id, question_id)
+            UNIQUE KEY uq_exe_question (exe_id, question_id),
+            KEY idx_status_next_attempt (status, next_attempt_at, requested_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
         Database::query($sql);
+
+        // Backward compatibility untuk instalasi lama yang belum punya kolom retry scheduling.
+        $hasNextAttempt = Database::query("SHOW COLUMNS FROM $tbl LIKE 'next_attempt_at'");
+        if (!Database::num_rows($hasNextAttempt)) {
+            Database::query("ALTER TABLE $tbl ADD COLUMN next_attempt_at DATETIME DEFAULT NULL AFTER completed_at");
+        }
+
+        $hasLastErrorAt = Database::query("SHOW COLUMNS FROM $tbl LIKE 'last_error_at'");
+        if (!Database::num_rows($hasLastErrorAt)) {
+            Database::query("ALTER TABLE $tbl ADD COLUMN last_error_at DATETIME DEFAULT NULL AFTER next_attempt_at");
+        }
+
+        $hasIndex = Database::query("SHOW INDEX FROM $tbl WHERE Key_name = 'idx_status_next_attempt'");
+        if (!Database::num_rows($hasIndex)) {
+            Database::query("ALTER TABLE $tbl ADD INDEX idx_status_next_attempt (status, next_attempt_at, requested_at)");
+        }
     }
 
     // =========================================================================
@@ -65,7 +88,6 @@ class AiEvaluationLib
         int $exeId,
         int $questionId,
         int $studentId,
-        float $maxScore
     ): void {
         if (!self::getConfig()) {
             return;
@@ -181,7 +203,7 @@ class AiEvaluationLib
     // PROCESS ENGINE
     // =========================================================================
 
-    public static function processOne(): bool
+    public static function processOne(bool $ignoreSchedule = false): bool
     {
         $cfg = self::getConfig();
         if (!$cfg) {
@@ -192,8 +214,41 @@ class AiEvaluationLib
         $tbl   = Database::get_main_table(self::TABLE);
         $debug = (PHP_SAPI === 'cli' && in_array('--debug', $_SERVER['argv'] ?? []));
 
+        $maxRunning = max(1, (int) ($cfg['queue_max_running'] ?? self::DEFAULT_MAX_CONCURRENT_RUNNING));
+        $runningTimeoutMinutes = max(1, (int) ($cfg['running_timeout_minutes'] ?? self::DEFAULT_RUNNING_TIMEOUT_MINUTES));
+
+        // Recovery untuk job yang stuck di running terlalu lama.
+        Database::query(
+            "UPDATE $tbl
+             SET status = 'pending',
+                 next_attempt_at = UTC_TIMESTAMP(),
+                 error_message = 'Recovered from stale running state',
+                 last_error_at = UTC_TIMESTAMP()
+             WHERE status = 'running'
+               AND started_at IS NOT NULL
+               AND started_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL $runningTimeoutMinutes MINUTE)"
+        );
+
+        $runningRes = Database::query(
+            "SELECT COUNT(*) AS c
+             FROM $tbl
+             WHERE status = 'running'
+               AND (started_at IS NULL OR started_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL $runningTimeoutMinutes MINUTE))"
+        );
+        $runningRow = Database::fetch_array($runningRes, 'ASSOC');
+        $runningCount = (int) ($runningRow['c'] ?? 0);
+
+        // Batas paralel global: jika sudah 5 running, item berikutnya tetap pending.
+        if ($runningCount >= $maxRunning) {
+            return false;
+        }
+
+        $where = $ignoreSchedule
+            ? ['status = ?' => ['pending']]
+            : ['status = ? AND (next_attempt_at IS NULL OR next_attempt_at <= UTC_TIMESTAMP())' => ['pending']];
+
         $row = Database::select('*', $tbl, [
-            'where' => ['status = ?' => ['pending']],
+            'where' => $where,
             'order' => 'requested_at ASC',
             'limit' => 1,
         ]);
@@ -216,6 +271,8 @@ class AiEvaluationLib
         try {
             $exeId = (int) $item['exe_id'];
             $qId   = (int) $item['question_id'];
+            $retryCount = (int) ($item['retry_count'] ?? 0);
+            $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
 
             // Ambil course dari tracking
             $trackTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_EXERCISES);
@@ -261,7 +318,6 @@ class AiEvaluationLib
             if (empty($expectedAnswer)) {
                 throw new Exception('Jawaban ekspektasi belum diisi. Silakan lengkapi soal sebelum penilaian AI dijalankan.');
             }
-            $retryCount     = (int) ($item['retry_count'] ?? 0);
 
             $prompt = $retryCount > 0
                 ? "Return ONLY JSON {\"score\": <0-$maxScore>, \"feedback\": \"brief\"}. Q: $qText A: $aText"
@@ -270,12 +326,15 @@ class AiEvaluationLib
             $apiResult = self::callProvider($cfg, $prompt);
             $parsed    = self::parseAiResult($apiResult, $maxScore);
 
-            // Retry jika response kosong
-            if (!empty($parsed['empty']) && $retryCount < 2) {
+            // Retry jika response kosong / malformed: tetap pending dengan jeda.
+            if (!empty($parsed['empty']) && ($maxRetries <= 0 || $retryCount < $maxRetries)) {
+                $delaySeconds = self::computeRetryDelaySeconds($retryCount, $cfg);
                 Database::update($tbl, [
-                    'status'        => 'pending',
-                    'error_message' => 'Empty response, retry #' . ($retryCount + 1),
-                    'retry_count'   => $retryCount + 1,
+                    'status'          => 'pending',
+                    'error_message'   => 'Empty response, retry #' . ($retryCount + 1),
+                    'retry_count'     => $retryCount + 1,
+                    'next_attempt_at' => self::utcNowPlusSeconds($delaySeconds),
+                    'last_error_at'   => api_get_utc_datetime(),
                 ], ['id = ?' => [$item['id']]]);
                 return true;
             }
@@ -287,11 +346,13 @@ class AiEvaluationLib
             Database::update($tbl, [
                 'status'           => $statusFinal,
                 'completed_at'     => api_get_utc_datetime(),
+                'next_attempt_at'  => null,
                 'ai_score'         => $parsed['score'],
                 'confidence_score' => $parsed['confidence'] ?? null,
                 'ai_feedback'      => $parsed['feedback'],
                 'raw_response'     => $apiResult,
                 'error_message'    => $errorMsg,
+                'last_error_at'    => empty($errorMsg) ? null : api_get_utc_datetime(),
                 'retry_count'      => $retryCount,
             ], ['id = ?' => [$item['id']]]);
 
@@ -374,18 +435,55 @@ class AiEvaluationLib
                 }
             }
         } catch (Exception $e) {
-            Database::update($tbl, [
-                'status'        => 'error',
-                'error_message' => $e->getMessage(),
-                'completed_at'  => api_get_utc_datetime(),
-            ], ['id = ?' => [$item['id']]]);
+            $retryCount = (int) ($item['retry_count'] ?? 0);
+            $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
+            $errorMessage = (string) $e->getMessage();
+            $isTransient = self::isTransientError($errorMessage);
 
-            if ($debug) {
-                echo "[AI-EVAL] Error: " . $e->getMessage() . "\n";
+            if ($isTransient && ($maxRetries <= 0 || $retryCount < $maxRetries)) {
+                $delaySeconds = self::computeRetryDelaySeconds($retryCount, $cfg);
+                Database::update($tbl, [
+                    'status'          => 'pending',
+                    'error_message'   => $errorMessage,
+                    'next_attempt_at' => self::utcNowPlusSeconds($delaySeconds),
+                    'last_error_at'   => api_get_utc_datetime(),
+                    'retry_count'     => $retryCount + 1,
+                    'started_at'      => null,
+                ], ['id = ?' => [$item['id']]]);
+
+                if ($debug) {
+                    echo "[AI-EVAL] Transient error, back to pending in {$delaySeconds}s: " . $errorMessage . "\n";
+                }
+            } else {
+                Database::update($tbl, [
+                    'status'        => 'error',
+                    'error_message' => $errorMessage,
+                    'completed_at'  => api_get_utc_datetime(),
+                    'last_error_at' => api_get_utc_datetime(),
+                ], ['id = ?' => [$item['id']]]);
+
+                if ($debug) {
+                    echo "[AI-EVAL] Error: " . $errorMessage . "\n";
+                }
             }
         }
 
         return true;
+    }
+
+    public static function processBatch(int $limit = 20, bool $ignoreSchedule = false): int
+    {
+        $processed = 0;
+        $limit = max(1, $limit);
+
+        for ($i = 0; $i < $limit; $i++) {
+            if (!self::processOne($ignoreSchedule)) {
+                break;
+            }
+            $processed++;
+        }
+
+        return $processed;
     }
 
     // =========================================================================
@@ -575,6 +673,62 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
         return $response;
     }
 
+    public static function isProviderReachable(?array $cfg = null): array
+    {
+        $cfg = $cfg ?: self::getConfig();
+        if (!$cfg) {
+            return [
+                'reachable' => false,
+                'message' => 'Konfigurasi AI evaluation belum aktif.',
+            ];
+        }
+
+        $provider = strtolower($cfg['provider'] ?? 'gemini');
+        $endpoint = $cfg['endpoint'] ?? '';
+        $apiKey   = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
+
+        if (!$endpoint || !$apiKey) {
+            return [
+                'reachable' => false,
+                'message' => 'AI endpoint atau API key belum dikonfigurasi.',
+            ];
+        }
+
+        if ('gemini' === $provider && false === strpos($endpoint, 'key=')) {
+            $endpoint .= (strpos($endpoint, '?') === false ? '?' : '&') . 'key=' . $apiKey;
+        }
+
+        $ch = curl_init($endpoint);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_NOBODY, true);
+        curl_setopt($ch, CURLOPT_CUSTOMREQUEST, 'HEAD');
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+
+        if (isset($cfg['verify_ssl']) && !$cfg['verify_ssl']) {
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
+        }
+
+        $response = curl_exec($ch);
+        if ($response === false) {
+            $err = curl_error($ch);
+            curl_close($ch);
+
+            return [
+                'reachable' => false,
+                'message' => 'Provider AI offline atau tidak bisa diakses: ' . $err,
+            ];
+        }
+
+        curl_close($ch);
+
+        return [
+            'reachable' => true,
+            'message' => 'Provider AI reachable.',
+        ];
+    }
+
     private static function parseAiResult(string $raw, float $maxScore): array
     {
         $score    = null;
@@ -657,5 +811,48 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
             'confidence' => $confidence,
             'empty'      => $empty,
         ];
+    }
+
+    private static function isTransientError(string $message): bool
+    {
+        $msg = strtolower($message);
+        $keywords = [
+            'cURL error',
+            'could not resolve host',
+            'failed to connect',
+            'operation timed out',
+            'timed out',
+            'connection reset',
+            'temporarily unavailable',
+            'service unavailable',
+            'gateway timeout',
+            'http 429',
+            'http 500',
+            'http 502',
+            'http 503',
+            'http 504',
+        ];
+
+        foreach ($keywords as $kw) {
+            if (strpos($msg, strtolower($kw)) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function computeRetryDelaySeconds(int $retryCount, array $cfg): int
+    {
+        $base = max(5, (int) ($cfg['retry_delay_seconds'] ?? self::DEFAULT_RETRY_DELAY_SECONDS));
+        $maxDelay = max($base, (int) ($cfg['max_retry_delay_seconds'] ?? self::DEFAULT_MAX_RETRY_DELAY_SECONDS));
+        $delay = $base * (2 ** min(6, max(0, $retryCount)));
+
+        return min($maxDelay, $delay);
+    }
+
+    private static function utcNowPlusSeconds(int $seconds): string
+    {
+        return gmdate('Y-m-d H:i:s', time() + max(0, $seconds));
     }
 }
