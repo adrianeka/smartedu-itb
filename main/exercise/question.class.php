@@ -1940,9 +1940,13 @@ abstract class Question
         }
 
         $extraField = new ExtraField('question');
+        // Baca enabled dari plugin settings via api_get_plugin_setting (built-in Chamilo)
+        // Return 'true' jika dicentang Ya, 'false' jika Tidak, null jika belum pernah disimpan
+        $aiPluginSetting = api_get_plugin_setting('ai_evaluation', 'enabled');
+        $aiEnabled = ($aiPluginSetting === 'true');
+        $aiCfg = $aiEnabled ? (api_get_configuration_value('ai_evaluation') ?: ['enabled' => true]) : [];
         // Auto-create AI evaluation checkbox extrafield if enabled globally and question type is FREE_ANSWER.
-        $aiCfg = api_get_configuration_value('ai_evaluation');
-        if (!empty($aiCfg['enabled']) && $this->type == FREE_ANSWER) {
+        if ($aiEnabled && $this->type == FREE_ANSWER) {
             $aiField = $extraField->get_handler_field_info_by_field_variable('ai_eval');
             if (!$aiField) {
                 $extraField->save([
@@ -1957,14 +1961,31 @@ abstract class Question
                 ]);
             }
 
-            // Auto-create expected_answer textarea extrafield
+            // Auto-create expected_answer textarea field
             $expectedField = $extraField->get_handler_field_info_by_field_variable('expected_answer');
             if (!$expectedField) {
                 $extraField->save([
-                    'field_type'        => ExtraField::FIELD_TYPE_TEXTAREA,
-                    'variable'          => 'expected_answer',
-                    'display_text'      => 'Jawaban Ekspektasi (untuk AI)',
-                    'default_value'     => '',
+                    'field_type'         => ExtraField::FIELD_TYPE_TEXTAREA,
+                    'variable'           => 'expected_answer',
+                    'display_text'       => 'Jawaban Ekspektasi (untuk AI)',
+                    'default_value'      => '',
+                    'field_order'        => 2,
+                    'visible_to_self'    => 1,
+                    'visible_to_others'  => 0,
+                    'changeable'         => 1,
+                    'filter'             => 0,
+                ]);
+            }
+
+            // Auto-create ai_auto_grade checkbox field
+            $autoGradeField = $extraField->get_handler_field_info_by_field_variable('ai_auto_grade');
+            if (!$autoGradeField) {
+                $extraField->save([
+                    'field_type'        => ExtraField::FIELD_TYPE_CHECKBOX,
+                    'variable'          => 'ai_auto_grade',
+                    'display_text'      => 'Otomatis Kirim Nilai AI ke Siswa',
+                    'default_value'     => '0',
+                    'field_order'       => 3,
                     'visible_to_self'   => 1,
                     'visible_to_others' => 0,
                     'changeable'        => 1,
@@ -1972,17 +1993,165 @@ abstract class Question
                 ]);
             }
         }
-
-        // Exclude AI evaluation fields for non-FREE_ANSWER questions
-        // This prevents the fields from appearing on other question types
-        // even if the extrafield already exists in the database
+        
+        // Exclude AI evaluation field for non-FREE_ANSWER questions OR jika plugin disabled
         $excludeFields = [];
-        if ($this->type != FREE_ANSWER) {
+        if ($this->type != FREE_ANSWER || !$aiEnabled) {
             $excludeFields[] = 'ai_eval';
             $excludeFields[] = 'expected_answer';
+            $excludeFields[] = 'ai_auto_grade';
         }
         
         $extraField->addElements($form, $this->iid, $excludeFields);
+
+        // Sembunyikan AI fields jika plugin disabled atau bukan FREE_ANSWER
+        if (!$aiEnabled || $this->type != FREE_ANSWER) {
+            $form->addHtml("
+            <style>
+            /* Hide semua row yang mengandung AI eval fields */
+            .form-group:has(input[name='extra_ai_eval[extra_ai_eval]']),
+            .form-group:has(#extra_expected_answer),
+            tr:has(input[name='extra_ai_eval[extra_ai_eval]']),
+            tr:has(#extra_expected_answer) {
+                display: none !important;
+            }
+            </style>
+            <script>
+            // Jalankan langsung tanpa tunggu DOMContentLoaded
+            (function hideAiFields() {
+                function doHide() {
+                    var selectors = [
+                        'input[name=\"extra_ai_eval[extra_ai_eval]\"]',
+                        'input[name=\"extra_ai_eval\"]',
+                        '#extra_expected_answer',
+                        'textarea[name*=\"expected_answer\"]'
+                    ];
+                    selectors.forEach(function(sel) {
+                        var el = document.querySelector(sel);
+                        if (!el) return;
+                        // Naik ke parent sampai ketemu .form-group atau tr
+                        var p = el;
+                        for (var i = 0; i < 6; i++) {
+                            p = p.parentElement;
+                            if (!p) break;
+                            var tag = p.tagName ? p.tagName.toLowerCase() : '';
+                            var cls = p.className || '';
+                            if (tag === 'tr' || cls.indexOf('form-group') !== -1) {
+                                p.style.setProperty('display', 'none', 'important');
+                                break;
+                            }
+                        }
+                    });
+                }
+                // Jalankan sekarang juga
+                doHide();
+                // Dan lagi setelah DOM selesai (untuk field yang dirender lambat)
+                document.addEventListener('DOMContentLoaded', doHide);
+                // Dan setelah 500ms untuk antisipasi render lambat
+                setTimeout(doHide, 500);
+            })();
+            </script>
+            ");
+        }
+
+        // JS: toggle visibility expected_answer berdasarkan ai_eval checkbox
+        if ($this->type == FREE_ANSWER && $aiEnabled) {
+            $form->addHtml("
+            <script>
+            (function() {
+                function toggleExpectedAnswer() {
+                    // Chamilo render checkbox dengan name 'extra_ai_eval[extra_ai_eval]'
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
+
+                    // Cari wrapper expected_answer
+                    var wrap = document.getElementById('extra_expected_answer')
+                             || document.querySelector('textarea[name*=\"expected_answer\"]')
+                             || document.querySelector('input[name*=\"expected_answer\"]');
+
+                    if (wrap) {
+                        var row = wrap.closest('.form-group') || wrap.closest('tr') || wrap.parentElement.parentElement;
+                        if (cb && row) {
+                            row.style.display = cb.checked ? '' : 'none';
+                        }
+                    }
+
+                    // Toggle ai_auto_grade ikut ai_eval
+                    var autoGradeEl = document.querySelector('input[name=\"extra_ai_auto_grade[extra_ai_auto_grade]\"]')
+                                   || document.querySelector('input[name*=\"ai_auto_grade\"]');
+                    if (autoGradeEl) {
+                        var autoRow = autoGradeEl.closest('.form-group') || autoGradeEl.closest('tr') || autoGradeEl.parentElement.parentElement;
+                        if (cb && autoRow) {
+                            autoRow.style.display = cb.checked ? '' : 'none';
+                        }
+                    }
+                }
+
+                function validateBeforeSubmit(e) {
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
+                    if (!cb || !cb.checked) return true;
+
+                    var val = '';
+
+                    // Ambil dari CKEDITOR instance (Chamilo pakai CKEDITOR)
+                    if (typeof CKEDITOR !== 'undefined' && CKEDITOR.instances['extra_expected_answer']) {
+                        val = CKEDITOR.instances['extra_expected_answer'].getData();
+                    } else {
+                        // Fallback textarea biasa
+                        var wrap = document.getElementById('extra_expected_answer');
+                        if (wrap) val = wrap.value || '';
+                    }
+
+                    // Strip HTML tags dan whitespace
+                    val = val.replace(/<[^>]*>/g, '').trim();
+
+                    if (!val) {
+                        e.preventDefault();
+                        e.stopPropagation();
+
+                        var errId = 'ai-expected-error';
+                        if (!document.getElementById(errId)) {
+                            var msg = document.createElement('div');
+                            msg.id = errId;
+                            msg.style.cssText = 'color:#dc3545;font-weight:600;margin-top:8px;padding:8px 12px;background:#fff5f5;border:1px solid #dc3545;border-radius:4px;';
+                            msg.textContent = '⚠️ Jawaban Ekspektasi wajib diisi jika AI Evaluation diaktifkan.';
+                            var submitBtn = document.querySelector('button[type=\"submit\"], input[type=\"submit\"]');
+                            if (submitBtn) submitBtn.parentElement.insertBefore(msg, submitBtn);
+                        }
+
+                        // Scroll ke editor CKEDITOR
+                        var editorContainer = document.querySelector('.cke_editor_extra_expected_answer, #cke_extra_expected_answer');
+                        if (editorContainer) editorContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+                        return false;
+                    }
+
+                    var existing = document.getElementById('ai-expected-error');
+                    if (existing) existing.remove();
+                    return true;
+                }
+
+                document.addEventListener('DOMContentLoaded', function() {
+                    toggleExpectedAnswer();
+
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
+                    if (cb) {
+                        cb.addEventListener('change', toggleExpectedAnswer);
+                    }
+
+                    // Hook ke semua tombol submit di halaman
+                    document.querySelectorAll('button[type=\"submit\"], input[type=\"submit\"]').forEach(function(btn) {
+                        btn.addEventListener('click', validateBeforeSubmit);
+                    });
+
+                    // Hook ke form submit juga
+                    document.querySelectorAll('form').forEach(function(frm) {
+                        frm.addEventListener('submit', validateBeforeSubmit);
+                    });
+                });
+            })();
+            </script>
+            ");
+        }
 
         // default values
 
@@ -2063,6 +2232,15 @@ abstract class Question
 
             $extraFieldValues = new ExtraFieldValue('question');
             $extraFieldValues->saveFieldValues($params);
+
+            // Simpan expected_answer via AiEvaluationLib jika AI eval aktif
+            if ($aiEnabled && $this->type == FREE_ANSWER) {
+                $expectedAnswerVal = trim($form->getSubmitValue('extra_expected_answer') ?? '');
+                if (!empty($expectedAnswerVal)) {
+                    require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
+                    AiEvaluationLib::saveExpectedAnswer($this->iid, $expectedAnswerVal);
+                }
+            }
         }
     }
 

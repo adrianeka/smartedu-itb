@@ -635,41 +635,73 @@ foreach ($questionList as $questionId) {
 
             // AI evaluation status display (teacher only)
             $aiCfgTmp = api_get_configuration_value('ai_evaluation');
-            if (!empty($aiCfgTmp['enabled']) && in_array($answerType, [FREE_ANSWER]) ) {
+            if (!empty($aiCfgTmp['enabled']) && in_array($answerType, [FREE_ANSWER])) {
                 require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
-                
-                // Process pending AI evaluations if any (untuk avoid stuck di pending)
-                $processedCount = 0;
-                for ($i = 0; $i < 2; $i++) { // Maksimal 2 items untuk avoid timeout
-                    $processed = AiEvaluationLib::processOne();
-                    if (!$processed) break;
-                    $processedCount++;
+
+                // Daftarkan soal ke queue jika belum ada
+                AiEvaluationLib::queue($id, $questionId, $student_id, (float) $questionWeighting);
+
+                // Process pending jika ada (max 2 untuk avoid timeout)
+                for ($i = 0; $i < 2; $i++) {
+                    if (!AiEvaluationLib::processOne()) break;
                 }
-                
-                $aiRow = AiEvaluationLib::getStatus($id, $questionId);
-                if ($aiRow) {
-                    $statusLabel = ucfirst($aiRow['status']);
-                    $aiInfo = '';
-                    if ($aiRow['status'] === 'pending') {
-                        $aiInfo = get_lang('AI evaluation pending...');
-                        if ($processedCount > 0) {
-                            $aiInfo .= ' (Processing '.$processedCount.' items...)';
+
+                $aiTbl = Database::get_main_table('ai_evaluation_queue');
+                $aiRes = Database::query(
+                    "SELECT * FROM $aiTbl WHERE exe_id = $id AND question_id = $questionId LIMIT 1"
+                );
+                if (Database::num_rows($aiRes)) {
+                    $aiRow      = Database::fetch_array($aiRes, 'ASSOC');
+                    $aiStatus    = $aiRow['status'] ?? 'pending';
+                    $aiScore     = $aiRow['ai_score'] ?? null;
+                    $aiFeedback  = $aiRow['ai_feedback'] ?? '';
+                    $aiConf      = $aiRow['confidence_score'] ?? null;
+
+                    $badgeMap = [
+                        'pending'   => ['warning', '⏳ Menunggu Penilaian AI'],
+                        'running'   => ['info',    '🔄 Sedang Dinilai AI'],
+                        'completed' => ['success', '✅ Dinilai AI'],
+                        'flagged'   => ['danger',  '🚩 Perlu Review Manual'],
+                        'error'     => ['danger',  '❌ Gagal, Perlu Review Manual'],
+                    ];
+                    [$badgeType, $badgeText] = $badgeMap[$aiStatus] ?? ['default', ucfirst($aiStatus)];
+
+                    echo '<div style="margin:8px 0;">';
+                    echo '<span class="badge badge-'.$badgeType.'">'.htmlspecialchars($badgeText).'</span>';
+
+                    if (in_array($aiStatus, ['completed', 'flagged']) && $aiScore !== null) {
+                        $borderColor = $aiStatus === 'flagged' ? '#dc3545' : '#28a745';
+                        $bgColor     = $aiStatus === 'flagged' ? '#fff5f5' : '#f9fff9';
+                        echo '<div style="border-left:4px solid '.$borderColor.';padding:10px;margin-top:8px;background:'.$bgColor.';border-radius:4px;">';
+                        echo '<strong>🤖 Hasil Penilaian AI</strong><br>';
+                        echo 'Skor : <b>'.htmlspecialchars((string)$aiScore).'</b> / '.htmlspecialchars((string)$questionWeighting).'<br>';
+                        if ($aiConf !== null) {
+                            $confPct   = round((float)$aiConf * 100);
+                            $confColor = $confPct > 80 ? '#28a745' : ($confPct >= 60 ? '#fd7e14' : '#dc3545');
+                            $confLabel = $confPct > 80 ? 'Tinggi' : ($confPct >= 60 ? 'Sedang - Perlu Verifikasi' : 'Rendah - Perlu Review Manual');
+                            echo '<small style="color:'.$confColor.';">Confidence AI: <b>'.$confPct.'%</b> ('.$confLabel.')</small><br>';
                         }
-                    } elseif ($aiRow['status'] === 'running') {
-                        $aiInfo = get_lang('AI evaluation in progress...');
-                    } elseif ($aiRow['status'] === 'completed') {
-                        $scoreFrag = '';
-                        if (!empty($aiRow['ai_score'])) {
-                            $scoreFrag = ' ('.get_lang('Score').': '.floatval($aiRow['ai_score']).')';
+                        if ($aiStatus === 'flagged') {
+                            echo '<div style="margin-top:6px;padding:6px 8px;background:#f8d7da;border-radius:3px;font-size:0.9em;">';
+                            echo '⚠️ Skor AI <b>belum dikirim ke siswa</b>. Silakan nilai secara manual atau override skor di bawah.';
+                            echo '</div>';
                         }
-                        $aiInfo = get_lang('AI suggestion ready').$scoreFrag;
-                    } elseif ($aiRow['status'] === 'error') {
-                        $aiInfo = get_lang('AI evaluation error').': '.Security::remove_XSS(substr($aiRow['error_message'],0,120));
+                        if ($aiFeedback) {
+                            echo '<div style="margin-top:8px;padding:8px;background:rgba(0,0,0,0.04);border-radius:3px;">';
+                            echo '<strong>Feedback AI:</strong><br>';
+                            echo nl2br(htmlspecialchars($aiFeedback));
+                            echo '</div>';
+                        }
+                        echo '</div>';
                     }
-                    echo '<div class="alert alert-info" style="margin-top:5px;">'
-                        .'<strong>AI:</strong> '.Security::remove_XSS($aiInfo)
-                        .' <small>'.Security::remove_XSS($statusLabel).'</small>'
-                        .'</div>';
+
+                    if ($aiStatus === 'error') {
+                        echo '<div style="border-left:4px solid #dc3545;padding:10px;margin-top:8px;background:#fff5f5;border-radius:4px;">';
+                        echo '❌ AI tidak dapat menilai jawaban ini. Silakan nilai secara manual.';
+                        echo '</div>';
+                    }
+
+                    echo '</div>';
                 }
             }
 
@@ -895,6 +927,15 @@ foreach ($questionList as $questionId) {
         $check = $objQuestionTmp->isQuestionWaitingReview($scoreToReview);
         if ($check === false) {
             $countPendingQuestions++;
+        }
+
+        // Set revised = true jika sudah ada marks (dinilai AI atau manual)
+        if ($my_total_score > 0 || !empty($score['comments'])) {
+            $score['revised'] = true;
+            // Kurangi countPendingQuestions yang mungkin sudah ditambah
+            if ($check === false) {
+                $countPendingQuestions--;
+            }
         }
     }
 
