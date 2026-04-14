@@ -272,7 +272,7 @@ class AiEvaluationLib
             $exeId = (int) $item['exe_id'];
             $qId   = (int) $item['question_id'];
             $retryCount = (int) ($item['retry_count'] ?? 0);
-            $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
+            $maxRetries = self::getMaxRetries($cfg);
 
             // Ambil course dari tracking
             $trackTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_EXERCISES);
@@ -319,9 +319,13 @@ class AiEvaluationLib
                 throw new Exception('Jawaban ekspektasi belum diisi. Silakan lengkapi soal sebelum penilaian AI dijalankan.');
             }
 
-            $prompt = $retryCount > 0
-                ? "Return ONLY JSON {\"score\": <0-$maxScore>, \"feedback\": \"brief\"}. Q: $qText A: $aText"
-                : self::buildPrompt($cfg, $qText, $aText, $maxScore, $expectedAnswer);
+            if ($retryCount > 0) {
+                $retryQ = mb_substr($qText, 0, 600);
+                $retryA = mb_substr($aText, 0, 1000);
+                $prompt = "Return ONLY valid JSON (single line) with keys score, confidence, feedback. score range 0-$maxScore. Question: $retryQ Answer: $retryA";
+            } else {
+                $prompt = self::buildPrompt($cfg, $qText, $aText, $maxScore, $expectedAnswer);
+            }
 
             $apiResult = self::callProvider($cfg, $prompt);
             $parsed    = self::parseAiResult($apiResult, $maxScore);
@@ -332,9 +336,11 @@ class AiEvaluationLib
                 Database::update($tbl, [
                     'status'          => 'pending',
                     'error_message'   => 'Empty response, retry #' . ($retryCount + 1),
+                    'raw_response'    => $apiResult,
                     'retry_count'     => $retryCount + 1,
                     'next_attempt_at' => self::utcNowPlusSeconds($delaySeconds),
                     'last_error_at'   => api_get_utc_datetime(),
+                    'started_at'      => null,
                 ], ['id = ?' => [$item['id']]]);
                 return true;
             }
@@ -436,7 +442,7 @@ class AiEvaluationLib
             }
         } catch (Exception $e) {
             $retryCount = (int) ($item['retry_count'] ?? 0);
-            $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
+            $maxRetries = self::getMaxRetries($cfg);
             $errorMessage = (string) $e->getMessage();
             $isTransient = self::isTransientError($errorMessage);
 
@@ -587,7 +593,7 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
         $endpoint    = $cfg['endpoint'] ?? '';
         $apiKey      = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
         $temperature = $cfg['temperature'] ?? 0.2;
-        $maxTokens   = $cfg['max_output_tokens'] ?? 512;
+        $maxTokens   = (int) ($cfg['max_output_tokens'] ?? 512);
 
         if (!$endpoint || !$apiKey) {
             throw new Exception('AI endpoint or API key not configured');
@@ -630,6 +636,10 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
             case 'gemini':
             default:
                 $headers = ['Content-Type: application/json'];
+                $maxTokens = max(512, $maxTokens);
+                $thinkingBudget = isset($cfg['thinking_budget'])
+                    ? max(0, (int) $cfg['thinking_budget'])
+                    : 0;
                 if (false === strpos($endpoint, 'key=')) {
                     $endpoint .= (strpos($endpoint, '?') === false ? '?' : '&') . 'key=' . $apiKey;
                 }
@@ -639,6 +649,10 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
                     'generationConfig' => [
                         'temperature'     => (float) $temperature,
                         'maxOutputTokens' => (int) $maxTokens,
+                        'responseMimeType' => 'application/json',
+                        'thinkingConfig'   => [
+                            'thinkingBudget' => $thinkingBudget,
+                        ],
                     ],
                 ]);
                 break;
@@ -739,13 +753,25 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
         if (is_array($json)) {
             // Handle Gemini nested response
-            if (isset($json['candidates'][0]['content']['parts'][0]['text'])) {
-                $inner  = preg_replace('/```json\s*|```\s*$/', '', $json['candidates'][0]['content']['parts'][0]['text']);
-                $parsed = json_decode(trim($inner), true);
-                if (is_array($parsed)) {
-                    $json = $parsed;
-                } elseif (preg_match('/\{[^{}]*"score"[^{}]*\}/', trim($inner), $m)) {
-                    $json = json_decode($m[0], true) ?: $json;
+            if (isset($json['candidates']) && is_array($json['candidates'])) {
+                $partsText = [];
+                foreach ($json['candidates'] as $candidate) {
+                    if (empty($candidate['content']['parts']) || !is_array($candidate['content']['parts'])) {
+                        continue;
+                    }
+                    foreach ($candidate['content']['parts'] as $part) {
+                        if (isset($part['text']) && is_string($part['text'])) {
+                            $partsText[] = $part['text'];
+                        }
+                    }
+                }
+
+                if (!empty($partsText)) {
+                    $inner = implode("\n", $partsText);
+                    $parsed = self::decodeJsonFromText($inner);
+                    if (is_array($parsed)) {
+                        $json = $parsed;
+                    }
                 }
             }
 
@@ -786,7 +812,7 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
         // Fallback regex score
         if ($score === null) {
-            if (preg_match('/score\s*[:=]\s*(\d+(?:\.\d+)?)/i', $raw, $m)) {
+            if (preg_match('/["\']?score["\']?\s*[:=]\s*(-?\d+(?:\.\d+)?)/i', $raw, $m)) {
                 $score = max(0.0, min((float) $maxScore, (float) $m[1]));
             } else {
                 $score = 0.0;
@@ -811,6 +837,50 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
             'confidence' => $confidence,
             'empty'      => $empty,
         ];
+    }
+
+    private static function decodeJsonFromText(string $text): ?array
+    {
+        $clean = trim($text);
+        if ($clean === '') {
+            return null;
+        }
+
+        $clean = preg_replace('/```(?:json)?/i', '', $clean);
+        $clean = trim($clean);
+
+        $decoded = json_decode($clean, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        $start = null;
+        $depth = 0;
+        $len = strlen($clean);
+
+        for ($i = 0; $i < $len; $i++) {
+            $char = $clean[$i];
+            if ($char === '{') {
+                if ($depth === 0) {
+                    $start = $i;
+                }
+                $depth++;
+            } elseif ($char === '}') {
+                if ($depth > 0) {
+                    $depth--;
+                    if ($depth === 0 && $start !== null) {
+                        $chunk = substr($clean, $start, $i - $start + 1);
+                        $decoded = json_decode($chunk, true);
+                        if (is_array($decoded)) {
+                            return $decoded;
+                        }
+                        $start = null;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     private static function isTransientError(string $message): bool
@@ -849,6 +919,19 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
         $delay = $base * (2 ** min(6, max(0, $retryCount)));
 
         return min($maxDelay, $delay);
+    }
+
+    private static function getMaxRetries(array $cfg): int
+    {
+        if (isset($cfg['max_retry_count'])) {
+            return max(0, (int) $cfg['max_retry_count']);
+        }
+
+        if (isset($cfg['max_retries'])) {
+            return max(0, (int) $cfg['max_retries']);
+        }
+
+        return 0;
     }
 
     private static function utcNowPlusSeconds(int $seconds): string

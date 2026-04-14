@@ -37,6 +37,7 @@ if ($limitTeacherAccess && !api_is_platform_admin()) {
 }
 
 require_once 'hotpotatoes.lib.php';
+require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
 
 $_course = api_get_course_info();
 
@@ -715,6 +716,77 @@ if (($is_allowedToEdit || $is_tutor || api_is_coach()) &&
 }
 
 Display::display_header($nameTools);
+
+if ($aiEvaluationEnabled && !empty($exercise_id)) {
+    $aiQueueTable = Database::get_main_table(AiEvaluationLib::TABLE);
+    $reviewRes = Database::query(
+        "SELECT q.exe_id, q.question_id, q.student_id, q.confidence_score, q.ai_score
+         FROM $aiQueueTable q
+         INNER JOIN $TBL_TRACK_EXERCISES te ON te.exe_id = q.exe_id
+         WHERE te.exe_exo_id = $exercise_id
+           AND q.status = 'completed'
+           AND q.confidence_score IS NOT NULL
+           AND q.confidence_score < 0.8
+         ORDER BY q.completed_at DESC, q.id DESC
+         LIMIT 10"
+    );
+
+    $mandatoryReviewItems = [];
+    $optionalReviewItems = [];
+    while ($reviewRow = Database::fetch_array($reviewRes, 'ASSOC')) {
+        $studentInfo = api_get_user_info((int) $reviewRow['student_id']);
+        $studentName = !empty($studentInfo['complete_name_with_username'])
+            ? $studentInfo['complete_name_with_username']
+            : ('User #' . (int) $reviewRow['student_id']);
+
+        $questionTitle = sprintf('Question #%d', (int) $reviewRow['question_id']);
+        $questionObj = Question::read((int) $reviewRow['question_id'], $_course);
+        if ($questionObj && !empty($questionObj->question)) {
+            $questionTitle = mb_substr(trim(strip_tags((string) $questionObj->question)), 0, 80);
+        }
+
+        $confidencePct = (int) round(((float) $reviewRow['confidence_score']) * 100);
+        $reviewItem = sprintf(
+            '<li><strong>%s</strong> - %s - Confidence %s%%</li>',
+            htmlspecialchars($studentName),
+            htmlspecialchars($questionTitle),
+            htmlspecialchars((string) $confidencePct)
+        );
+
+        if (((float) $reviewRow['confidence_score']) < 0.6) {
+            $mandatoryReviewItems[] = $reviewItem;
+        } else {
+            $optionalReviewItems[] = $reviewItem;
+        }
+    }
+
+    if (!empty($mandatoryReviewItems) || !empty($optionalReviewItems)) {
+        $mandatoryCount = count($mandatoryReviewItems);
+        $optionalCount = count($optionalReviewItems);
+        echo '
+        <div class="panel panel-warning" style="margin-bottom:15px;">
+            <div class="panel-heading" role="tab" id="optional-review-heading">
+                <h4 class="panel-title" style="margin:0;">
+                    <a role="button" data-toggle="collapse" href="#optional-review-body" aria-expanded="false" aria-controls="optional-review-body" style="display:block;text-decoration:none;color:#8a6d3b;">
+                        Review AI
+                        <span style="display:inline-flex;align-items:center;gap:6px;margin-left:8px;vertical-align:middle;">
+                            <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#d9534f;color:#fff;font-size:11px;font-weight:600;line-height:1;">Wajib '.$mandatoryCount.'</span>
+                            <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#f0ad4e;color:#5c4216;font-size:11px;font-weight:600;line-height:1;">Opsional '.$optionalCount.'</span>
+                        </span>
+                        <span class="glyphicon glyphicon-chevron-down pull-right" aria-hidden="true"></span>
+                    </a>
+                </h4>
+            </div>
+            <div id="optional-review-body" class="panel-collapse collapse" role="tabpanel" aria-labelledby="optional-review-heading">
+                <div class="panel-body">
+                    <p style="margin-bottom:8px;"><strong>Wajib review</strong> untuk confidence di bawah 60%.</p>
+                    '.(!empty($mandatoryReviewItems) ? '<div class="alert alert-danger" style="margin-bottom:12px;"><strong>Mandatory Review</strong><ul style="margin:8px 0 0 18px;">'.implode('', $mandatoryReviewItems).'</ul></div>' : '').'
+                    '.(!empty($optionalReviewItems) ? '<div class="alert alert-warning" style="margin-bottom:0;"><strong>Optional Review</strong><ul style="margin:8px 0 0 18px;">'.implode('', $optionalReviewItems).'</ul></div>' : '').'
+                </div>
+            </div>
+        </div>';
+    }
+}
 
 // Clean all results for this test before the selected date
 if (($is_allowedToEdit || $is_tutor || api_is_coach()) &&
