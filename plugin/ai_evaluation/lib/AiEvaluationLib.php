@@ -13,6 +13,7 @@
 class AiEvaluationLib
 {
     public const TABLE = 'ai_evaluation_queue';
+    public const LOG_TABLE = 'ai_evaluation_log';
     private const DEFAULT_MAX_CONCURRENT_RUNNING = 5;
     private const DEFAULT_RETRY_DELAY_SECONDS = 30;
     private const DEFAULT_MAX_RETRY_DELAY_SECONDS = 300;
@@ -65,6 +66,40 @@ class AiEvaluationLib
         if (!Database::num_rows($hasIndex)) {
             Database::query("ALTER TABLE $tbl ADD INDEX idx_status_next_attempt (status, next_attempt_at, requested_at)");
         }
+
+        self::ensureLogTable();
+    }
+
+    public static function ensureLogTable(): void
+    {
+        $tbl = Database::get_main_table(self::LOG_TABLE);
+
+        $sql = "CREATE TABLE IF NOT EXISTS $tbl (
+            id              INT AUTO_INCREMENT PRIMARY KEY,
+            queue_id        INT DEFAULT NULL,
+            exe_id          INT NOT NULL,
+            question_id     INT NOT NULL,
+            student_id      INT NOT NULL,
+            teacher_id      INT DEFAULT NULL,
+            student_name    VARCHAR(255) DEFAULT NULL,
+            teacher_name    VARCHAR(255) DEFAULT NULL,
+            question_text   LONGTEXT NULL,
+            answer_text     LONGTEXT NULL,
+            ai_answer       LONGTEXT NULL,
+            status          VARCHAR(20) NOT NULL,
+            error_message   LONGTEXT NULL,
+            provider        VARCHAR(40) DEFAULT NULL,
+            retry_count     INT NOT NULL DEFAULT 0,
+            start_date      DATETIME DEFAULT NULL,
+            end_date        DATETIME DEFAULT NULL,
+            created_at      DATETIME NOT NULL,
+            KEY idx_status_created (status, created_at),
+            KEY idx_exe_question (exe_id, question_id),
+            KEY idx_student (student_id),
+            KEY idx_queue (queue_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+        Database::query($sql);
     }
 
     // =========================================================================
@@ -88,6 +123,7 @@ class AiEvaluationLib
         int $exeId,
         int $questionId,
         int $studentId,
+        float $maxScore = 0.0
     ): void {
         if (!self::getConfig()) {
             return;
@@ -113,6 +149,65 @@ class AiEvaluationLib
             'provider'     => self::getConfig()['provider'] ?? null,
             'requested_at' => api_get_utc_datetime(),
             'retry_count'  => 0,
+        ]);
+    }
+
+    private static function getLogDisplayName(?int $userId, string $fallback): string
+    {
+        if ($userId === null || $userId <= 0) {
+            return $fallback;
+        }
+
+        $userInfo = api_get_user_info($userId);
+        if (!empty($userInfo['complete_name'])) {
+            return (string) $userInfo['complete_name'];
+        }
+
+        return $fallback.' #'.$userId;
+    }
+
+    private static function buildAiAnswerText(array $parsed, float $maxScore): string
+    {
+        $score = isset($parsed['score']) ? (float) $parsed['score'] : 0.0;
+        $feedback = trim((string) ($parsed['feedback'] ?? ''));
+        $parts = [
+            'Score: '.$score.' / '.$maxScore,
+        ];
+
+        if ($feedback !== '') {
+            $parts[] = 'Feedback: '.$feedback;
+        }
+
+        if (isset($parsed['confidence'])) {
+            $parts[] = 'Confidence: '.round((float) $parsed['confidence'] * 100).' %';
+        }
+
+        return implode("\n", $parts);
+    }
+
+    private static function writeExecutionLog(array $payload): void
+    {
+        self::ensureLogTable();
+        $tbl = Database::get_main_table(self::LOG_TABLE);
+
+        Database::insert($tbl, [
+            'queue_id'      => $payload['queue_id'] ?? null,
+            'exe_id'        => (int) ($payload['exe_id'] ?? 0),
+            'question_id'   => (int) ($payload['question_id'] ?? 0),
+            'student_id'    => (int) ($payload['student_id'] ?? 0),
+            'teacher_id'    => !empty($payload['teacher_id']) ? (int) $payload['teacher_id'] : null,
+            'student_name'  => $payload['student_name'] ?? null,
+            'teacher_name'  => $payload['teacher_name'] ?? null,
+            'question_text' => $payload['question_text'] ?? null,
+            'answer_text'   => $payload['answer_text'] ?? null,
+            'ai_answer'     => $payload['ai_answer'] ?? null,
+            'status'        => (string) ($payload['status'] ?? 'error'),
+            'error_message' => $payload['error_message'] ?? null,
+            'provider'      => $payload['provider'] ?? null,
+            'retry_count'   => (int) ($payload['retry_count'] ?? 0),
+            'start_date'    => $payload['start_date'] ?? null,
+            'end_date'      => $payload['end_date'] ?? null,
+            'created_at'    => api_get_utc_datetime(),
         ]);
     }
 
@@ -273,6 +368,16 @@ class AiEvaluationLib
             $qId   = (int) $item['question_id'];
             $retryCount = (int) ($item['retry_count'] ?? 0);
             $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
+            $startDate = !empty($item['started_at']) ? (string) $item['started_at'] : api_get_utc_datetime();
+            $studentId = (int) ($item['student_id'] ?? 0);
+            $studentName = self::getLogDisplayName($studentId, 'Student');
+            $teacherId = null;
+            $teacherName = 'System';
+
+            if (api_get_user_id() > 0 && (api_is_platform_admin() || api_is_allowed_to_edit() || api_is_course_admin() || api_is_course_tutor())) {
+                $teacherId = (int) api_get_user_id();
+                $teacherName = self::getLogDisplayName($teacherId, 'System');
+            }
 
             // Ambil course dari tracking
             $trackTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_EXERCISES);
@@ -336,11 +441,33 @@ class AiEvaluationLib
                     'next_attempt_at' => self::utcNowPlusSeconds($delaySeconds),
                     'last_error_at'   => api_get_utc_datetime(),
                 ], ['id = ?' => [$item['id']]]);
+
+                self::writeExecutionLog([
+                    'queue_id'      => (int) $item['id'],
+                    'exe_id'        => $exeId,
+                    'question_id'   => $qId,
+                    'student_id'    => $studentId,
+                    'teacher_id'    => $teacherId,
+                    'student_name'  => $studentName,
+                    'teacher_name'  => $teacherName,
+                    'question_text' => $qText,
+                    'answer_text'   => $aText,
+                    'ai_answer'     => null,
+                    'status'        => 'retry',
+                    'error_message' => 'Empty response, retry #' . ($retryCount + 1),
+                    'provider'      => $cfg['provider'] ?? null,
+                    'retry_count'   => $retryCount + 1,
+                    'start_date'    => $startDate,
+                    'end_date'      => api_get_utc_datetime(),
+                ]);
                 return true;
             }
 
             $statusFinal = empty($parsed['empty']) ? 'completed' : 'error';
             $errorMsg    = empty($parsed['empty']) ? null : 'AI returned no content after max retries';
+            $aiAnswerText = $statusFinal === 'completed'
+                ? self::buildAiAnswerText($parsed, $maxScore)
+                : null;
 
             // Simpan ke queue
             Database::update($tbl, [
@@ -355,6 +482,25 @@ class AiEvaluationLib
                 'last_error_at'    => empty($errorMsg) ? null : api_get_utc_datetime(),
                 'retry_count'      => $retryCount,
             ], ['id = ?' => [$item['id']]]);
+
+            self::writeExecutionLog([
+                'queue_id'      => (int) $item['id'],
+                'exe_id'        => $exeId,
+                'question_id'   => $qId,
+                'student_id'    => $studentId,
+                'teacher_id'    => $teacherId,
+                'student_name'  => $studentName,
+                'teacher_name'  => $teacherName,
+                'question_text' => $qText,
+                'answer_text'   => $aText,
+                'ai_answer'     => $aiAnswerText,
+                'status'        => $statusFinal,
+                'error_message' => $errorMsg,
+                'provider'      => $cfg['provider'] ?? null,
+                'retry_count'   => $retryCount,
+                'start_date'    => $startDate,
+                'end_date'      => api_get_utc_datetime(),
+            ]);
 
             // Simpan skor ke attempt berdasarkan confidence
             if ($statusFinal === 'completed') {
@@ -423,7 +569,7 @@ class AiEvaluationLib
                     $checkRes = Database::query("SELECT id FROM $recordingTable WHERE exe_id = $exeId AND question_id = $qId LIMIT 1");
                     if (Database::num_rows($checkRes) === 0) {
                         $feedbackEscaped = Database::escape_string($parsed['feedback'] ?? '');
-                        Database::query("INSERT INTO $recordingTable 
+                        Database::query("INSERT INTO $recordingTable
                             (exe_id, question_id, marks, insert_date, author, teacher_comment, session_id)
                             VALUES ($exeId, $qId, {$parsed['score']}, NOW(), 1, '$feedbackEscaped', $sessionId)");
                     }
@@ -439,6 +585,9 @@ class AiEvaluationLib
             $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
             $errorMessage = (string) $e->getMessage();
             $isTransient = self::isTransientError($errorMessage);
+            $startDate = !empty($item['started_at']) ? (string) $item['started_at'] : api_get_utc_datetime();
+            $studentId = (int) ($item['student_id'] ?? 0);
+            $studentName = self::getLogDisplayName($studentId, 'Student');
 
             if ($isTransient && ($maxRetries <= 0 || $retryCount < $maxRetries)) {
                 $delaySeconds = self::computeRetryDelaySeconds($retryCount, $cfg);
@@ -451,6 +600,25 @@ class AiEvaluationLib
                     'started_at'      => null,
                 ], ['id = ?' => [$item['id']]]);
 
+                self::writeExecutionLog([
+                    'queue_id'      => (int) $item['id'],
+                    'exe_id'        => (int) $item['exe_id'],
+                    'question_id'   => (int) $item['question_id'],
+                    'student_id'    => $studentId,
+                    'teacher_id'    => null,
+                    'student_name'  => $studentName,
+                    'teacher_name'  => 'System',
+                    'question_text' => null,
+                    'answer_text'   => null,
+                    'ai_answer'     => null,
+                    'status'        => 'retry',
+                    'error_message' => $errorMessage,
+                    'provider'      => $cfg['provider'] ?? null,
+                    'retry_count'   => $retryCount + 1,
+                    'start_date'    => $startDate,
+                    'end_date'      => api_get_utc_datetime(),
+                ]);
+
                 if ($debug) {
                     echo "[AI-EVAL] Transient error, back to pending in {$delaySeconds}s: " . $errorMessage . "\n";
                 }
@@ -461,6 +629,25 @@ class AiEvaluationLib
                     'completed_at'  => api_get_utc_datetime(),
                     'last_error_at' => api_get_utc_datetime(),
                 ], ['id = ?' => [$item['id']]]);
+
+                self::writeExecutionLog([
+                    'queue_id'      => (int) $item['id'],
+                    'exe_id'        => (int) $item['exe_id'],
+                    'question_id'   => (int) $item['question_id'],
+                    'student_id'    => $studentId,
+                    'teacher_id'    => null,
+                    'student_name'  => $studentName,
+                    'teacher_name'  => 'System',
+                    'question_text' => null,
+                    'answer_text'   => null,
+                    'ai_answer'     => null,
+                    'status'        => 'error',
+                    'error_message' => $errorMessage,
+                    'provider'      => $cfg['provider'] ?? null,
+                    'retry_count'   => $retryCount,
+                    'start_date'    => $startDate,
+                    'end_date'      => api_get_utc_datetime(),
+                ]);
 
                 if ($debug) {
                     echo "[AI-EVAL] Error: " . $errorMessage . "\n";

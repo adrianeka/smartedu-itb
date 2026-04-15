@@ -353,7 +353,7 @@ if (api_is_platform_admin()) {
         'url' => 'questions.php',
         'label' => get_lang('Questions'),
     ];
-    
+
     $items[] = [
         'class' => 'item-question-default-scoring',
         'url' => api_get_path(WEB_CODE_PATH).'exercise/default_scoring_admin.php',
@@ -469,6 +469,11 @@ if (api_is_platform_admin()) {
         'class' => 'item-teacher-time-report',
         'url' => api_get_path(WEB_CODE_PATH).'admin/teacher_time_report.php',
         'label' => get_lang('TeacherTimeReport'),
+    ];
+    $items[] = [
+        'class' => 'item-ai-evaluation-log',
+        'url' => api_get_path(WEB_CODE_PATH).'admin/ai_evaluation_log.php',
+        'label' => 'AI Evaluation Log',
     ];
     if (api_get_configuration_value('chamilo_cms')) {
         $items[] = [
