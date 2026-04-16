@@ -17,7 +17,49 @@ $table = Database::get_main_table(AiEvaluationLib::LOG_TABLE);
 $page = isset($_GET['page']) ? max(1, (int) $_GET['page']) : 1;
 $perPage = 20;
 
-$countRes = Database::query("SELECT COUNT(*) AS c FROM $table");
+$keyword = isset($_GET['q']) ? trim((string) $_GET['q']) : '';
+$statusFilter = isset($_GET['status']) ? trim((string) $_GET['status']) : '';
+$dateFrom = isset($_GET['date_from']) ? trim((string) $_GET['date_from']) : '';
+$dateTo = isset($_GET['date_to']) ? trim((string) $_GET['date_to']) : '';
+
+$allowedStatuses = ['pending', 'running', 'completed', 'retry', 'error', 'flagged'];
+$where = [];
+
+if ('' !== $keyword) {
+    $keywordEscaped = '%'.Database::escape_string($keyword).'%';
+    $where[] = "(
+        student_name LIKE '$keywordEscaped'
+        OR teacher_name LIKE '$keywordEscaped'
+        OR question_text LIKE '$keywordEscaped'
+        OR answer_text LIKE '$keywordEscaped'
+        OR ai_answer LIKE '$keywordEscaped'
+        OR error_message LIKE '$keywordEscaped'
+        OR CAST(exe_id AS CHAR) LIKE '$keywordEscaped'
+        OR CAST(question_id AS CHAR) LIKE '$keywordEscaped'
+    )";
+}
+
+if (in_array($statusFilter, $allowedStatuses, true)) {
+    $statusEscaped = Database::escape_string($statusFilter);
+    $where[] = "status = '$statusEscaped'";
+}
+
+if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+    $fromEscaped = Database::escape_string($dateFrom);
+    $where[] = "DATE(created_at) >= '$fromEscaped'";
+}
+
+if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+    $toEscaped = Database::escape_string($dateTo);
+    $where[] = "DATE(created_at) <= '$toEscaped'";
+}
+
+$whereSql = '';
+if (!empty($where)) {
+    $whereSql = ' WHERE '.implode(' AND ', $where);
+}
+
+$countRes = Database::query("SELECT COUNT(*) AS c FROM $table$whereSql");
 $countRow = Database::fetch_array($countRes, 'ASSOC');
 $totalRows = (int) ($countRow['c'] ?? 0);
 $totalPages = max(1, (int) ceil($totalRows / $perPage));
@@ -29,6 +71,7 @@ $offset = ($page - 1) * $perPage;
 $rowsRes = Database::query(
     "SELECT *
      FROM $table
+    $whereSql
      ORDER BY id DESC
      LIMIT $offset, $perPage"
 );
@@ -79,6 +122,39 @@ echo Display::toolbarAction(
     ]
 );
 echo '</div>';
+
+echo '<form id="ai-eval-log-filter-form" method="get" class="form-inline" style="margin-bottom:12px;">';
+echo '<div class="form-group" style="margin-right:8px;">';
+echo '<label for="ai-eval-log-q" style="display:block;font-weight:600;margin-bottom:4px;">Keyword</label>';
+echo '<input type="text" id="ai-eval-log-q" class="form-control" name="q" title="Keyword" placeholder="Search student, teacher, question, answer" value="'.htmlspecialchars($keyword, ENT_QUOTES, 'UTF-8').'" autocomplete="off">';
+echo '</div>';
+
+echo '<div class="form-group" style="margin-right:8px;">';
+echo '<label for="ai-eval-log-status" style="display:block;font-weight:600;margin-bottom:4px;">Status</label>';
+echo '<select id="ai-eval-log-status" name="status" class="form-control" title="Status">';
+echo '<option value="">All status</option>';
+foreach ($allowedStatuses as $statusOption) {
+    $selected = $statusFilter === $statusOption ? ' selected' : '';
+    echo '<option value="'.htmlspecialchars($statusOption, ENT_QUOTES, 'UTF-8').'"'.$selected.'>'
+        .htmlspecialchars(ucfirst($statusOption), ENT_QUOTES, 'UTF-8')
+        .'</option>';
+}
+echo '</select>';
+echo '</div>';
+
+echo '<div class="form-group" style="margin-right:8px;">';
+echo '<label for="ai-eval-log-date-from" style="display:block;font-weight:600;margin-bottom:4px;">From Date</label>';
+echo '<input type="date" id="ai-eval-log-date-from" class="form-control" name="date_from" value="'.htmlspecialchars($dateFrom, ENT_QUOTES, 'UTF-8').'" title="From Date">';
+echo '</div>';
+
+echo '<div class="form-group" style="margin-right:8px;">';
+echo '<label for="ai-eval-log-date-to" style="display:block;font-weight:600;margin-bottom:4px;">To Date</label>';
+echo '<input type="date" id="ai-eval-log-date-to" class="form-control" name="date_to" value="'.htmlspecialchars($dateTo, ENT_QUOTES, 'UTF-8').'" title="To Date">';
+echo '</div>';
+
+echo '</form>';
+
+echo '<p><strong>Total:</strong> '.(int) $totalRows.' log(s)</p>';
 
 echo '<div class="table-responsive">';
 echo '<table class="table table-striped table-hover">';
@@ -143,5 +219,53 @@ if ($totalPages > 1) {
     echo '<li'.($page >= $totalPages ? ' class="disabled"' : '').'><a href="'.htmlspecialchars($buildUrl(min($totalPages, $page + 1)), ENT_QUOTES, 'UTF-8').'">&raquo;</a></li>';
     echo '</ul></nav>';
 }
+
+echo '<script>
+(function() {
+    var form = document.getElementById("ai-eval-log-filter-form");
+    if (!form) {
+        return;
+    }
+
+    var searchInput = document.getElementById("ai-eval-log-q");
+    var statusInput = document.getElementById("ai-eval-log-status");
+    var dateFromInput = document.getElementById("ai-eval-log-date-from");
+    var dateToInput = document.getElementById("ai-eval-log-date-to");
+    var debounceTimer = null;
+
+    function submitNow() {
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+            debounceTimer = null;
+        }
+        form.submit();
+    }
+
+    function submitDebounced() {
+        if (debounceTimer) {
+            clearTimeout(debounceTimer);
+        }
+        debounceTimer = setTimeout(function() {
+            form.submit();
+        }, 500);
+    }
+
+    if (searchInput) {
+        searchInput.addEventListener("input", submitDebounced);
+    }
+
+    if (statusInput) {
+        statusInput.addEventListener("change", submitNow);
+    }
+
+    if (dateFromInput) {
+        dateFromInput.addEventListener("change", submitNow);
+    }
+
+    if (dateToInput) {
+        dateToInput.addEventListener("change", submitNow);
+    }
+})();
+</script>';
 
 Display::display_footer();
