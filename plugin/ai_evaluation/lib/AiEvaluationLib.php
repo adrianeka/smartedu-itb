@@ -17,6 +17,7 @@ class AiEvaluationLib
     private const DEFAULT_RETRY_DELAY_SECONDS = 30;
     private const DEFAULT_MAX_RETRY_DELAY_SECONDS = 300;
     private const DEFAULT_RUNNING_TIMEOUT_MINUTES = 10;
+    private static bool $backgroundWorkerTriggered = false;
 
     // =========================================================================
     // BOOTSTRAP
@@ -102,6 +103,7 @@ class AiEvaluationLib
         ]);
 
         if ($exists) {
+            self::triggerBackgroundWorker();
             return;
         }
 
@@ -114,6 +116,8 @@ class AiEvaluationLib
             'requested_at' => api_get_utc_datetime(),
             'retry_count'  => 0,
         ]);
+
+        self::triggerBackgroundWorker();
     }
 
     public static function getStatus(int $exeId, int $questionId): ?array
@@ -937,5 +941,38 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
     private static function utcNowPlusSeconds(int $seconds): string
     {
         return gmdate('Y-m-d H:i:s', time() + max(0, $seconds));
+    }
+
+    private static function triggerBackgroundWorker(): void
+    {
+        if (self::$backgroundWorkerTriggered || PHP_SAPI === 'cli') {
+            return;
+        }
+
+        self::$backgroundWorkerTriggered = true;
+
+        $workerUrl = api_get_path(WEB_CODE_PATH) . 'cron/ai_evaluation_process.php?source=queue';
+        $parts = parse_url($workerUrl);
+
+        if (empty($parts['host']) || empty($parts['path'])) {
+            return;
+        }
+
+        $scheme = strtolower($parts['scheme'] ?? 'http');
+        $host = $parts['host'];
+        $port = isset($parts['port'])
+            ? (int) $parts['port']
+            : ('https' === $scheme ? 443 : 80);
+        $path = $parts['path'] . (isset($parts['query']) ? '?' . $parts['query'] : '');
+        $target = ('https' === $scheme ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+
+        $socket = @stream_socket_client($target, $errno, $errstr, 1, STREAM_CLIENT_CONNECT);
+        if (false === $socket) {
+            return;
+        }
+
+        stream_set_timeout($socket, 1);
+        fwrite($socket, "GET {$path} HTTP/1.1\r\nHost: {$host}\r\nConnection: Close\r\n\r\n");
+        fclose($socket);
     }
 }
