@@ -141,7 +141,9 @@ class AiEvaluationLib
             return;
         }
 
-        Database::insert($tbl, [
+        $logContent = self::getExecutionLogContent($exeId, $questionId);
+
+        $queueId = Database::insert($tbl, [
             'exe_id'       => $exeId,
             'question_id'  => $questionId,
             'student_id'   => $studentId,
@@ -149,6 +151,34 @@ class AiEvaluationLib
             'provider'     => self::getConfig()['provider'] ?? null,
             'requested_at' => api_get_utc_datetime(),
             'retry_count'  => 0,
+        ]);
+
+        if (!$queueId) {
+            return;
+        }
+
+        $queueId = (int) $queueId;
+        if ($queueId <= 0) {
+            $queueId = (int) Database::insert_id();
+        }
+
+        self::writeExecutionLog([
+            'queue_id'      => $queueId > 0 ? $queueId : null,
+            'exe_id'        => $exeId,
+            'question_id'   => $questionId,
+            'student_id'    => $studentId,
+            'teacher_id'    => null,
+            'student_name'  => self::getLogDisplayName($studentId, 'Student'),
+            'teacher_name'  => 'System',
+            'question_text' => $logContent['question_text'],
+            'answer_text'   => $logContent['answer_text'],
+            'ai_answer'     => null,
+            'status'        => 'pending',
+            'error_message' => null,
+            'provider'      => self::getConfig()['provider'] ?? null,
+            'retry_count'   => 0,
+            'start_date'    => null,
+            'end_date'      => null,
         ]);
     }
 
@@ -183,6 +213,42 @@ class AiEvaluationLib
         }
 
         return implode("\n", $parts);
+    }
+
+    private static function getExecutionLogContent(int $exeId, int $questionId): array
+    {
+        $content = [
+            'question_text' => null,
+            'answer_text'   => null,
+        ];
+
+        $trackTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_EXERCISES);
+        $trackRes = Database::query("SELECT c_id FROM $trackTable WHERE exe_id = $exeId LIMIT 1");
+        if (!Database::num_rows($trackRes)) {
+            return $content;
+        }
+
+        $trackRow = Database::fetch_array($trackRes, 'ASSOC');
+        $courseInfo = api_get_course_info_by_id($trackRow['c_id']);
+        if (!$courseInfo) {
+            return $content;
+        }
+
+        $question = Question::read($questionId, $courseInfo);
+        if ($question) {
+            $content['question_text'] = mb_substr(strip_tags((string) $question->question), 0, 1500);
+        }
+
+        $attemptTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_ATTEMPT);
+        $attemptRes = Database::query(
+            "SELECT answer FROM $attemptTable WHERE exe_id = $exeId AND question_id = $questionId LIMIT 1"
+        );
+        if (Database::num_rows($attemptRes)) {
+            $attempt = Database::fetch_array($attemptRes, 'ASSOC');
+            $content['answer_text'] = mb_substr(trim((string) ($attempt['answer'] ?? '')), 0, 2000);
+        }
+
+        return $content;
     }
 
     private static function writeExecutionLog(array $payload): void
@@ -357,6 +423,18 @@ class AiEvaluationLib
             return false;
         }
 
+        $exeId = (int) $item['exe_id'];
+        $qId   = (int) $item['question_id'];
+        $retryCount = (int) ($item['retry_count'] ?? 0);
+        $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
+        $startDate = !empty($item['started_at']) ? (string) $item['started_at'] : api_get_utc_datetime();
+        $studentId = (int) ($item['student_id'] ?? 0);
+        $studentName = self::getLogDisplayName($studentId, 'Student');
+        $teacherId = null;
+        $teacherName = 'System';
+        $qText = null;
+        $aText = null;
+
         // Transisi ke running
         Database::update($tbl, [
             'status'     => 'running',
@@ -364,16 +442,6 @@ class AiEvaluationLib
         ], ['id = ?' => [$item['id']]]);
 
         try {
-            $exeId = (int) $item['exe_id'];
-            $qId   = (int) $item['question_id'];
-            $retryCount = (int) ($item['retry_count'] ?? 0);
-            $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
-            $startDate = !empty($item['started_at']) ? (string) $item['started_at'] : api_get_utc_datetime();
-            $studentId = (int) ($item['student_id'] ?? 0);
-            $studentName = self::getLogDisplayName($studentId, 'Student');
-            $teacherId = null;
-            $teacherName = 'System';
-
             if (api_get_user_id() > 0 && (api_is_platform_admin() || api_is_allowed_to_edit() || api_is_course_admin() || api_is_course_tutor())) {
                 $teacherId = (int) api_get_user_id();
                 $teacherName = self::getLogDisplayName($teacherId, 'System');
@@ -589,6 +657,12 @@ class AiEvaluationLib
             $studentId = (int) ($item['student_id'] ?? 0);
             $studentName = self::getLogDisplayName($studentId, 'Student');
 
+            if ($qText === null || $aText === null) {
+                $logContent = self::getExecutionLogContent((int) $item['exe_id'], (int) $item['question_id']);
+                $qText = $qText ?? $logContent['question_text'];
+                $aText = $aText ?? $logContent['answer_text'];
+            }
+
             if ($isTransient && ($maxRetries <= 0 || $retryCount < $maxRetries)) {
                 $delaySeconds = self::computeRetryDelaySeconds($retryCount, $cfg);
                 Database::update($tbl, [
@@ -608,8 +682,8 @@ class AiEvaluationLib
                     'teacher_id'    => null,
                     'student_name'  => $studentName,
                     'teacher_name'  => 'System',
-                    'question_text' => null,
-                    'answer_text'   => null,
+                    'question_text' => $qText,
+                    'answer_text'   => $aText,
                     'ai_answer'     => null,
                     'status'        => 'retry',
                     'error_message' => $errorMessage,

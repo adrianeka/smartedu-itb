@@ -22,7 +22,7 @@ $statusFilter = isset($_GET['status']) ? trim((string) $_GET['status']) : '';
 $dateFrom = isset($_GET['date_from']) ? trim((string) $_GET['date_from']) : '';
 $dateTo = isset($_GET['date_to']) ? trim((string) $_GET['date_to']) : '';
 
-$allowedStatuses = ['pending', 'running', 'completed', 'retry', 'error', 'flagged'];
+$allowedStatuses = ['pending', 'completed', 'retry', 'error', 'flagged'];
 $where = [];
 
 if ('' !== $keyword) {
@@ -109,6 +109,23 @@ function aiEvaluationLogStatusBadge(string $status): string
     return '<span class="badge badge-' . $class . '">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</span>';
 }
 
+function aiEvaluationLogFormatWib(?string $value): string
+{
+    $value = trim((string) $value);
+    if ($value === '') {
+        return '-';
+    }
+
+    try {
+        $dateTime = new DateTime($value, new DateTimeZone('UTC'));
+        $dateTime->setTimezone(new DateTimeZone('Asia/Jakarta'));
+
+        return htmlspecialchars($dateTime->format('Y-m-d H:i:s').' WIB', ENT_QUOTES, 'UTF-8');
+    } catch (Exception $exception) {
+        return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+    }
+}
+
 Display::display_header($nameTools);
 
 echo '<div class="actions">';
@@ -184,8 +201,8 @@ if (empty($rows)) {
         echo '<td>' . htmlspecialchars($teacherName, ENT_QUOTES, 'UTF-8') . '</td>';
         echo '<td style="min-width:240px;">' . aiEvaluationLogFormatText($row['question_text'] ?? '') . '</td>';
         echo '<td style="min-width:240px;">' . aiEvaluationLogFormatText($row['answer_text'] ?? '') . '</td>';
-        echo '<td>' . htmlspecialchars((string) ($row['start_date'] ?? '-'), ENT_QUOTES, 'UTF-8') . '</td>';
-        echo '<td>' . htmlspecialchars((string) ($row['end_date'] ?? '-'), ENT_QUOTES, 'UTF-8') . '</td>';
+        echo '<td>' . aiEvaluationLogFormatWib($row['start_date'] ?? '') . '</td>';
+        echo '<td>' . aiEvaluationLogFormatWib($row['end_date'] ?? '') . '</td>';
         echo '<td style="min-width:240px;">' . aiEvaluationLogFormatText($row['ai_answer'] ?? '') . '</td>';
         echo '<td>' . aiEvaluationLogStatusBadge((string) ($row['status'] ?? '')) . '</td>';
         echo '<td style="min-width:220px;">' . aiEvaluationLogFormatText($row['error_message'] ?? '') . '</td>';
