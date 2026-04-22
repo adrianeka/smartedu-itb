@@ -143,13 +143,15 @@ class AiEvaluationLib
 
         $logContent = self::getExecutionLogContent($exeId, $questionId);
 
+        $queuedAt = api_get_utc_datetime();
+
         $queueId = Database::insert($tbl, [
             'exe_id'       => $exeId,
             'question_id'  => $questionId,
             'student_id'   => $studentId,
             'status'       => 'pending',
             'provider'     => self::getConfig()['provider'] ?? null,
-            'requested_at' => api_get_utc_datetime(),
+            'requested_at' => $queuedAt,
             'retry_count'  => 0,
         ]);
 
@@ -177,8 +179,8 @@ class AiEvaluationLib
             'error_message' => null,
             'provider'      => self::getConfig()['provider'] ?? null,
             'retry_count'   => 0,
-            'start_date'    => null,
-            'end_date'      => null,
+            'start_date'    => $queuedAt,
+            'end_date'      => $queuedAt,
         ]);
     }
 
