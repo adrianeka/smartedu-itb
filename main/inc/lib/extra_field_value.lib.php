@@ -1210,13 +1210,32 @@ class ExtraFieldValue extends Model
         foreach ($allFields as $field) {
             $variable = $field['variable'];
             $sourceValues = $extraFieldValue->get_values_by_handler_and_field_variable($sourceId, $variable);
-            if (!empty($sourceValues) && isset($sourceValues['value']) && $sourceValues['value'] != '') {
-                $params = [
-                    'extra_'.$variable => $sourceValues['value'],
-                    'item_id' => $destinationId,
-                ];
-                $extraFieldValue->saveFieldValues($params, true);
+            if (empty($sourceValues) || !isset($sourceValues['value'])) {
+                continue;
             }
+
+            if ((int) $field['field_type'] === ExtraField::FIELD_TYPE_CHECKBOX && (int) $sourceValues['value'] !== 1) {
+                continue;
+            }
+
+            if ((int) $field['field_type'] !== ExtraField::FIELD_TYPE_CHECKBOX && $sourceValues['value'] === '') {
+                continue;
+            }
+
+            if ((int) $field['field_type'] === ExtraField::FIELD_TYPE_CHECKBOX) {
+                $fieldValue = $sourceValues['value'];
+                $fieldValue = [
+                    'extra_'.$variable => $fieldValue,
+                ];
+            } else {
+                $fieldValue = $sourceValues['value'];
+            }
+
+            $params = [
+                'extra_'.$variable => $fieldValue,
+                'item_id' => $destinationId,
+            ];
+            $extraFieldValue->saveFieldValues($params, true);
         }
 
         return true;

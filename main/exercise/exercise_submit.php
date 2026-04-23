@@ -1,7 +1,7 @@
 <script>
 	function ubahFlag(n)
 	{
-		document.getElementById('flag').value=n;	
+		document.getElementById('flag').value=n;
 		if(document.getElementById('checkin').value=='')
             		document.getElementById('checkin').value=1;
 	}
@@ -115,8 +115,8 @@ $htmlHeadXtra[] = '<style>
 .exercise-main-col { float: left; width: 70%; }
 .question-nav-panel { float: left; width: 28%; padding-left: 20px; }
 /* Use table layout for better compatibility */
-.question-nav-grid { 
-    width: 100%; 
+.question-nav-grid {
+    width: 100%;
     /* Fallback for browsers without grid support */
     *zoom: 1; /* IE6-7 hasLayout trigger */
 }
@@ -125,71 +125,71 @@ $htmlHeadXtra[] = '<style>
     display: table;
     clear: both;
 }
-.question-nav-item { 
-    float: left; 
-    width: 40px; 
-    height: 40px; 
-    line-height: 40px; 
-    text-align: center; 
-    border: 2px solid #000; 
-    color: #000; 
-    font-size: 14px; 
+.question-nav-item {
+    float: left;
+    width: 40px;
+    height: 40px;
+    line-height: 40px;
+    text-align: center;
+    border: 2px solid #000;
+    color: #000;
+    font-size: 14px;
     cursor: pointer;
     margin: 2px;
     /* Remove border-radius for old browsers */
     text-decoration: none;
     display: block;
 }
-.question-nav-legend { 
-    clear: both; 
-    margin-top: 15px; 
-    padding-left: 5px; 
+.question-nav-legend {
+    clear: both;
+    margin-top: 15px;
+    padding-left: 5px;
 }
 /* Use table for legend layout */
-.legend-grid { 
+.legend-grid {
     width: 100%;
 }
-.legend-item { 
+.legend-item {
     display: block;
     margin: 5px 0;
-    color: #666; 
+    color: #666;
     font-size: 14px;
 }
-.legend-swatch { 
-    display: inline-block; 
-    width: 20px; 
-    height: 15px; 
+.legend-swatch {
+    display: inline-block;
+    width: 20px;
+    height: 15px;
     border: 1px solid #000;
     margin-right: 8px;
     vertical-align: middle;
 }
 
 /* Pagination styles - table-based for compatibility */
-.question-nav-pagination-bottom { 
-    margin: 15px 0 0 0; 
-    border-top: 1px solid #ddd; 
-    padding-top: 12px; 
+.question-nav-pagination-bottom {
+    margin: 15px 0 0 0;
+    border-top: 1px solid #ddd;
+    padding-top: 12px;
     text-align: center;
 }
-.pagination-controls { 
+.pagination-controls {
     /* Center align for old browsers */
     text-align: center;
 }
-.pagination-info { 
-    color: #666; 
-    font-size: 14px; 
+.pagination-info {
+    color: #666;
+    font-size: 14px;
     font-weight: bold;
     display: inline-block;
     margin: 0 15px;
     vertical-align: middle;
 }
-.btn-pagination { 
-    background: #007bff; 
-    color: white; 
-    border: 1px solid #007bff; 
-    padding: 6px 10px; 
-    cursor: pointer; 
-    font-size: 14px; 
+.btn-pagination {
+    background: #007bff;
+    color: white;
+    border: 1px solid #007bff;
+    padding: 6px 10px;
+    cursor: pointer;
+    font-size: 14px;
     font-weight: bold;
     width: 32px;
     height: 32px;
@@ -199,76 +199,76 @@ $htmlHeadXtra[] = '<style>
     vertical-align: middle;
     text-decoration: none;
 }
-.btn-pagination:hover { 
-    background: #0056b3; 
+.btn-pagination:hover {
+    background: #0056b3;
     border-color: #0056b3;
 }
-.btn-pagination.disabled { 
-    background: #999; 
+.btn-pagination.disabled {
+    background: #999;
     border-color: #999;
     cursor: default;
 }
 
 /* Mobile styles with simple media queries */
 @media screen and (max-width: 768px) {
-    .exercise-main-col { 
-        float: none; 
-        width: 100%; 
+    .exercise-main-col {
+        float: none;
+        width: 100%;
     }
-    .question-nav-panel { 
-        float: none; 
-        width: 100%; 
-        padding-left: 0; 
-        margin-top: 16px; 
+    .question-nav-panel {
+        float: none;
+        width: 100%;
+        padding-left: 0;
+        margin-top: 16px;
     }
-    .question-nav-item { 
-        width: 35px; 
-        height: 35px; 
-        line-height: 35px; 
-        font-size: 12px; 
+    .question-nav-item {
+        width: 35px;
+        height: 35px;
+        line-height: 35px;
+        font-size: 12px;
         margin: 1px;
     }
-    .btn-pagination { 
-        padding: 4px 8px; 
-        font-size: 12px; 
+    .btn-pagination {
+        padding: 4px 8px;
+        font-size: 12px;
         width: 28px;
         height: 28px;
         line-height: 16px;
     }
-    .pagination-info { 
-        font-size: 12px; 
+    .pagination-info {
+        font-size: 12px;
         margin: 0 10px;
     }
 }
 
 @media screen and (max-width: 480px) {
-    .question-nav-item { 
-        width: 32px; 
-        height: 32px; 
-        line-height: 32px; 
+    .question-nav-item {
+        width: 32px;
+        height: 32px;
+        line-height: 32px;
         font-size: 11px;
     }
-    .legend-swatch { 
-        width: 18px; 
-        height: 12px; 
+    .legend-swatch {
+        width: 18px;
+        height: 12px;
     }
-    .btn-pagination { 
+    .btn-pagination {
         width: 24px;
         height: 24px;
         font-size: 11px;
         line-height: 12px;
         padding: 2px 4px;
     }
-    .pagination-info { 
-        font-size: 11px; 
+    .pagination-info {
+        font-size: 11px;
     }
 }
 
 /* Fallback untuk browser yang tidak mendukung CSS Grid */
-.no-cssgrid .question-nav-grid { 
+.no-cssgrid .question-nav-grid {
     display: block !important;
 }
-.no-cssgrid .question-nav-item { 
+.no-cssgrid .question-nav-item {
     display: inline-block !important;
     *display: inline !important; /* IE6-7 */
     *zoom: 1 !important; /* IE6-7 */
@@ -296,14 +296,14 @@ $htmlHeadXtra[] = '<script>
         testEl.style.display = "grid";
         supportsGrid = (testEl.style.display === "grid");
     }
-    
+
     // Feature detection untuk Flexbox
     var supportsFlexbox = false;
     if (testEl.style.display !== undefined) {
         testEl.style.display = "flex";
         supportsFlexbox = (testEl.style.display === "flex");
     }
-    
+
     // Menambahkan class ke body berdasarkan support
     function addBodyClass() {
         var body = document.body || document.getElementsByTagName("body")[0];
@@ -318,7 +318,7 @@ $htmlHeadXtra[] = '<script>
             body.className = className;
         }
     }
-    
+
     // Eksekusi setelah DOM ready
     if (document.addEventListener) {
         document.addEventListener("DOMContentLoaded", addBodyClass);
@@ -1114,13 +1114,13 @@ if ($formSent && isset($_POST)) {
                         }
                     }
                 }
-                header("Location: exercise_result.php?".api_get_cidreq()."&exe_id=$exe_id&learnpath_id=$learnpath_id&learnpath_item_id=$learnpath_item_id&learnpath_item_view_id=$learnpath_item_view_id.$ltiParams");
+                header("Location: ".api_get_path(WEB_CODE_PATH).'exercise/exercise_result.php?'.api_get_cidreq()."&exe_id=$exe_id&learnpath_id=$learnpath_id&learnpath_item_id=$learnpath_item_id&learnpath_item_view_id=$learnpath_item_view_id.$ltiParams");
                 exit;
             } else {
                 if ($debug) {
                     error_log('10. Redirecting to exercise_result.php');
                 }
-                header("Location: exercise_result.php?".api_get_cidreq()."&exe_id=$exe_id&learnpath_id=$learnpath_id&learnpath_item_id=$learnpath_item_id&learnpath_item_view_id=$learnpath_item_view_id.$ltiParams");
+                header("Location: ".api_get_path(WEB_CODE_PATH).'exercise/exercise_result.php?'.api_get_cidreq()."&exe_id=$exe_id&learnpath_id=$learnpath_id&learnpath_item_id=$learnpath_item_id&learnpath_item_view_id=$learnpath_item_view_id.$ltiParams");
                 exit;
             }
         } else {
@@ -1205,7 +1205,7 @@ if ($question_count != 0) {
                         );
                     }
 
-                    header("Location: exercise_result.php?"
+                    header("Location: ".api_get_path(WEB_CODE_PATH).'exercise/exercise_result.php?'
                         .api_get_cidreq()
                         ."&exe_id=$exe_id&learnpath_id=$learnpath_id&learnpath_item_id="
                         .$learnpath_item_id
@@ -1667,12 +1667,12 @@ echo '<script>
     });
 
     function previous_question(question_num) {
-        var url = "exercise_submit.php?'.$params.'&num="+question_num;
+        var url = "'.api_get_path(WEB_CODE_PATH).'exercise/exercise_submit.php?'.$params.'&num="+question_num;
         window.location = url;
     }
 
     function previous_question_and_save(previous_question_id, question_id_to_save) {
-        var url = "exercise_submit.php?'.$params.'&num="+previous_question_id;
+        var url = "'.api_get_path(WEB_CODE_PATH).'exercise/exercise_submit.php?'.$params.'&num="+previous_question_id;
         //Save the current question
         save_now(question_id_to_save, url, '.$current_question.');
     }
@@ -1684,18 +1684,18 @@ echo '<script>
 
         var url = "";
         if ('.$reminder.' == 1 ) {
-            url = "exercise_reminder.php?'.$params.'&num='.$current_question.'";
+            url = "'.api_get_path(WEB_CODE_PATH).'exercise/exercise_reminder.php?'.$params.'&num='.$current_question.'";
         } else if ('.$reminder.' == 2 ) {
-            url = "exercise_submit.php?'.$params.'&num='.$current_question.'&remind_question_id='.$remind_question_id.'&reminder=2";
+            url = "'.api_get_path(WEB_CODE_PATH).'exercise/exercise_submit.php?'.$params.'&num='.$current_question.'&remind_question_id='.$remind_question_id.'&reminder=2";
         } else {
-            url = "exercise_submit.php?'.$params.'&num='.$current_question.'&remind_question_id='.$remind_question_id.'";
+            url = "'.api_get_path(WEB_CODE_PATH).'exercise/exercise_submit.php?'.$params.'&num='.$current_question.'&remind_question_id='.$remind_question_id.'";
         }
         window.location = url;
     }
 
     function redirectExerciseToResult()
     {
-        window.location = "'.$script_php.'?'.$params.'";
+        window.location = "'.api_get_path(WEB_CODE_PATH).'exercise/'.$script_php.'?'.$params.'";
     }
 
     function save_now(question_id, url_extra, clicked_num) {
@@ -1782,7 +1782,7 @@ echo '<script>
                             var next_num = '.$current_question.' + 1;
                             var question_count = '.$question_count.';
                             if (next_num > question_count) {
-                                window.location = "exercise_result.php?'.$params.'";
+                                window.location = "'.api_get_path(WEB_CODE_PATH).'exercise/exercise_result.php?'.$params.'";
                                 return true;
                             } else {
                                 url = "exercise_submit.php?'.$params.'&num=" + next_num + "&remind_question_id='.$remind_question_id.'";
@@ -1838,7 +1838,7 @@ echo '<script>
 
                         return true;
                     } else if ("end_test" === url_extra) {
-                        window.location = "exercise_result.php?'.$params.'";
+                        window.location = "'.api_get_path(WEB_CODE_PATH).'exercise/exercise_result.php?'.$params.'";
                         return true;
                     }
                     // window.quizTimeEnding will be reset in exercise.class.php
@@ -2144,12 +2144,12 @@ foreach ($questionList as $questionId) {
         $user_id = api_get_user_id();
         $course_id = api_get_course_int_id();
         $session_id = api_get_session_id();
-        
-        $sql = "SELECT flag_answer 
-                FROM $TBL_TRACK_ATTEMPT 
-                WHERE c_id = ".intval($course_id)." 
-                  AND session_id = ".intval($session_id)." 
-                  AND exe_id = ".intval($exe_id)." 
+
+        $sql = "SELECT flag_answer
+                FROM $TBL_TRACK_ATTEMPT
+                WHERE c_id = ".intval($course_id)."
+                  AND session_id = ".intval($session_id)."
+                  AND exe_id = ".intval($exe_id)."
                   AND user_id = ".intval($user_id)."
                   AND question_id = ".intval($questionId);
         $result = Database::query($sql);
@@ -2158,12 +2158,12 @@ foreach ($questionList as $questionId) {
             $currentFlagAnswer = $row['flag_answer'];
         }
     }
-    
+
     $uncertainty_attributes = ['id' => 'uncertainty_'.$questionId, 'onchange' => 'updateFlagStatus('.$questionId.')'];
     if ($currentFlagAnswer == 2) {
         $uncertainty_attributes['checked'] = 'checked';
     }
-    
+
     $uncertainty_checkbox_div = Display::tag(
         'label',
         Display::input(
@@ -2232,12 +2232,12 @@ if ($objExercise->type == ONE_PER_PAGE) {
         $user_id = api_get_user_id();
         $course_id = api_get_course_int_id();
         $session_id = api_get_session_id();
-        
-        $sql = "SELECT question_id, flag_answer, answer 
-                FROM $TBL_TRACK_ATTEMPT 
-                WHERE c_id = ".intval($course_id)." 
-                  AND session_id = ".intval($session_id)." 
-                  AND exe_id = ".intval($exe_id)." 
+
+        $sql = "SELECT question_id, flag_answer, answer
+                FROM $TBL_TRACK_ATTEMPT
+                WHERE c_id = ".intval($course_id)."
+                  AND session_id = ".intval($session_id)."
+                  AND exe_id = ".intval($exe_id)."
                   AND user_id = ".intval($user_id);
         $result = Database::query($sql);
         while ($row = Database::fetch_assoc($result)) {
@@ -2252,7 +2252,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
     $itemsPerPage = 20; // Fixed at 20 questions (5 columns x 4 rows)
     $totalPages = ceil($jmlSoal / $itemsPerPage);
     $currentPage = ceil($current_question / $itemsPerPage);
-    
+
     // Calculate start and end indices for current page
     $startIndex = ($currentPage - 1) * $itemsPerPage + 1;
     $endIndex = min($currentPage * $itemsPerPage, $jmlSoal);
@@ -2266,14 +2266,14 @@ if ($objExercise->type == ONE_PER_PAGE) {
         for ($col = 0; $col < 5; $col++) {
             $gridPosition = $row * 5 + $col + 1; // Position in 20-item grid (1-20)
             $i = $startIndex + $gridPosition - 1; // Actual question number
-            
+
             if ($i <= $endIndex && $i <= $jmlSoal) {
                 // This grid position has a question
                 $idSoalSaatIni = $questionIds[$i - 1];
-                
+
                 // Tentukan halaman untuk soal ini
                 $questionPage = ceil($i / $itemsPerPage);
-                
+
                 // Determine background color based on flag system
                 $flagAnswer = isset($flagAnswerValues[$idSoalSaatIni]) ? $flagAnswerValues[$idSoalSaatIni]['flag_answer'] : 1;
                 $isAnswered = isset($flagAnswerValues[$idSoalSaatIni]) && $flagAnswerValues[$idSoalSaatIni]['answered'];
@@ -2292,7 +2292,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
                 } else {
                     $hover = 'border: 2px solid #000;'; // Black border for all
                 }
-                
+
                 $textColor = '#000000'; // Black text for all
 
                 // Membuat link dan tombol (grid item)
@@ -2324,19 +2324,19 @@ if ($objExercise->type == ONE_PER_PAGE) {
         margin: 0 auto !important;
         padding: 0 15px !important;
     }
-    
+
     .exercise-content-col {
         flex: 1 !important;
         min-width: 0 !important;
     }
-    
+
     .question-nav-sidebar {
         flex: 0 0 420px !important;
         position: sticky !important;
         top: 20px !important;
         height: fit-content !important;
     }
-    
+
     .question-nav-grid.fixed-grid-5x4 {
         display: block !important;
         width: 100% !important;
@@ -2348,24 +2348,24 @@ if ($objExercise->type == ONE_PER_PAGE) {
         border-radius: 8px !important;
         box-shadow: 0 2px 4px rgba(0,0,0,0.1) !important;
     }
-    
+
     /* Sidebar specific styling */
     .question-nav-sidebar .question-nav-grid.fixed-grid-5x4 {
         margin: 0 !important;
         max-width: none !important;
     }
-    
+
     .grid-row {
         display: flex !important;
         justify-content: space-between !important;
         margin-bottom: 8px !important;
         gap: 0px !important;
     }
-    
+
     .grid-row:last-child {
         margin-bottom: 0 !important;
     }
-    
+
     .grid-cell {
         width: 55px !important;
         height: 55px !important;
@@ -2381,14 +2381,14 @@ if ($objExercise->type == ONE_PER_PAGE) {
         transition: all 0.2s ease !important;
         color: #000 !important;
     }
-    
+
     .grid-cell:hover:not(.empty-cell) {
         transform: scale(1.08) !important;
         box-shadow: 0 2px 8px rgba(0,0,0,0.2) !important;
         z-index: 10 !important;
         position: relative !important;
     }
-    
+
     .empty-cell {
         background-color: transparent !important;
         border: 1px dashed #ccc !important;
@@ -2396,36 +2396,36 @@ if ($objExercise->type == ONE_PER_PAGE) {
         pointer-events: none !important;
         opacity: 0.3 !important;
     }
-    
+
     .empty-cell:hover {
         transform: none !important;
         box-shadow: none !important;
     }
-    
+
     /* Override any conflicting styles */
     .question-nav-grid a {
         text-decoration: none !important;
         color: inherit !important;
         display: block !important;
     }
-    
+
     .question-nav-grid a:hover {
         text-decoration: none !important;
     }
-    
+
     /* Clear any floats or positioning that might interfere */
     .question-nav-panel {
         clear: both !important;
         float: none !important;
         width: auto !important;
     }
-    
+
     .question-nav-sidebar {
         clear: both !important;
         float: none !important;
         width: auto !important;
     }
-    
+
     /* Override old exercise column styles */
     .exercise-main-col {
         width: auto !important;
@@ -2433,20 +2433,20 @@ if ($objExercise->type == ONE_PER_PAGE) {
         margin: 0 !important;
         padding: 0 !important;
     }
-    
+
     /* Ensure proper box-sizing for all elements */
     .question-nav-panel *,
     .question-nav-panel *:before,
     .question-nav-panel *:after {
         box-sizing: border-box !important;
     }
-    
+
     .exercise-container *,
     .exercise-container *:before,
     .exercise-container *:after {
         box-sizing: border-box !important;
     }
-    
+
     /* Navigation panel styling */
     .question-nav-panel {
         background: #f8f9fa !important;
@@ -2457,19 +2457,19 @@ if ($objExercise->type == ONE_PER_PAGE) {
         text-align: center !important;
         box-shadow: 0 2px 10px rgba(0,0,0,0.08) !important;
     }
-    
+
     .question-nav-sidebar .question-nav-panel {
         position: sticky !important;
         top: 20px !important;
     }
-    
+
     /* Pagination controls styling */
     .question-nav-pagination-bottom {
         margin: 15px auto 10px auto !important;
         text-align: center !important;
         max-width: 350px !important;
     }
-    
+
     .pagination-controls {
         display: flex !important;
         align-items: center !important;
@@ -2477,7 +2477,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
         gap: 15px !important;
         margin-bottom: 10px !important;
     }
-    
+
     .btn-pagination {
         background: #007bff !important;
         color: white !important;
@@ -2490,18 +2490,18 @@ if ($objExercise->type == ONE_PER_PAGE) {
         min-width: 45px !important;
         box-shadow: 0 2px 4px rgba(0,0,0,0.1) !important;
     }
-    
+
     .btn-pagination:hover:not(.disabled) {
         background: #0056b3 !important;
         transform: translateY(-1px) !important;
     }
-    
+
     .btn-pagination.disabled {
         background: #6c757d !important;
         cursor: not-allowed !important;
         opacity: 0.6 !important;
     }
-    
+
     .pagination-info {
         font-weight: bold !important;
         color: #495057 !important;
@@ -2512,7 +2512,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
         border-radius: 4px !important;
         border: 1px solid #ddd !important;
     }
-    
+
     /* Legend styling */
     .question-nav-legend {
         margin: 15px auto !important;
@@ -2523,7 +2523,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
         max-width: 350px !important;
         text-align: left !important;
     }
-    
+
     .question-nav-legend > span {
         display: block !important;
         text-align: center !important;
@@ -2531,14 +2531,14 @@ if ($objExercise->type == ONE_PER_PAGE) {
         margin-bottom: 10px !important;
         color: #495057 !important;
     }
-    
+
     .legend-grid {
         display: grid !important;
         grid-template-columns: repeat(2, 1fr) !important;
         gap: 8px !important;
         margin-top: 8px !important;
     }
-    
+
     .legend-item {
         display: flex !important;
         align-items: center !important;
@@ -2547,7 +2547,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
         color: #495057 !important;
         padding: 4px !important;
     }
-    
+
     .legend-swatch {
         width: 18px !important;
         height: 18px !important;
@@ -2555,107 +2555,107 @@ if ($objExercise->type == ONE_PER_PAGE) {
         flex-shrink: 0 !important;
         border: 1px solid #333 !important;
     }
-    
+
     /* Responsive adjustments for tablet and mobile */
     @media (max-width: 1024px) {
         .exercise-container {
             flex-direction: column !important;
             gap: 15px !important;
         }
-        
+
         .question-nav-sidebar {
             flex: none !important;
             position: static !important;
             order: 2 !important;
             margin-top: 20px !important;
         }
-        
+
         .exercise-content-col {
             order: 1 !important;
         }
     }
-    
+
     @media (max-width: 768px) {
         .exercise-container {
             padding: 0 10px !important;
             gap: 10px !important;
         }
-        
+
         .question-nav-grid.fixed-grid-5x4 {
             max-width: 320px !important;
             padding: 12px !important;
         }
-        
+
         .grid-cell {
             width: 48px !important;
             height: 48px !important;
             font-size: 13px !important;
         }
-        
+
         .question-nav-panel {
             padding: 8px !important;
             max-width: 350px !important;
         }
-        
+
         .legend-grid {
             grid-template-columns: 1fr !important;
             gap: 5px !important;
         }
-        
+
         .pagination-controls {
             gap: 10px !important;
         }
-        
+
         .btn-pagination {
             padding: 8px 12px !important;
             font-size: 14px !important;
         }
     }
-    
+
     @media (max-width: 480px) {
         .exercise-container {
             padding: 0 5px !important;
         }
-        
+
         .question-nav-grid.fixed-grid-5x4 {
             max-width: 280px !important;
             padding: 10px !important;
         }
-        
+
         .grid-cell {
             width: 42px !important;
             height: 42px !important;
             font-size: 12px !important;
         }
-        
+
         .grid-row {
             margin-bottom: 6px !important;
         }
-        
+
         .btn-pagination {
             padding: 6px 10px !important;
             font-size: 12px !important;
         }
-        
+
         .pagination-info {
             font-size: 14px !important;
         }
-        
+
         .question-nav-panel {
             padding: 10px !important;
         }
-        
+
         .question-nav-sidebar {
             margin-top: 15px !important;
         }
     }
-    
+
     /* Desktop specific adjustments */
     @media (min-width: 1024px) {
         .question-nav-grid.fixed-grid-5x4 {
             max-width: 380px !important;
         }
-        
+
         .grid-cell {
             width: 60px !important;
             height: 60px !important;
@@ -2671,7 +2671,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
         $idSoalSaatIni = $questionIds[$i - 1];
         $flagAnswer = isset($flagAnswerValues[$idSoalSaatIni]) ? $flagAnswerValues[$idSoalSaatIni]['flag_answer'] : 1;
         $isAnswered = isset($flagAnswerValues[$idSoalSaatIni]) && $flagAnswerValues[$idSoalSaatIni]['answered'];
-        
+
         if ($flagAnswer == 2) {
             $bgcolor = '#FF6600';
         } elseif ($isAnswered) {
@@ -2679,9 +2679,9 @@ if ($objExercise->type == ONE_PER_PAGE) {
         } else {
             $bgcolor = '#FFFFFF';
         }
-        
+
         $isActive = ($idSoalSaatIni == $questionIdAktif) ? 'true' : 'false';
-        
+
         echo $i . ': {
             bgcolor: "'.$bgcolor.'",
             isActive: '.$isActive.',
@@ -2702,7 +2702,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
     if ($totalPages > 1) {
         echo '<div class="question-nav-pagination-bottom">';
         echo '<div class="pagination-controls">';
-        
+
         // Previous page button - dengan fallback link jika JavaScript tidak tersedia
         if ($currentPage > 1) {
             $prevUrl = api_get_self() . '?' . api_get_cidreq() . '&exerciseId=' . $exerciseId . '&num=' . (($currentPage - 2) * $itemsPerPage + 1) . '&reminder=' . $reminder;
@@ -2712,10 +2712,10 @@ if ($objExercise->type == ONE_PER_PAGE) {
             echo '<button type="button" id="btn-prev" class="btn-pagination btn-prev disabled" disabled>&lt;</button>';
             echo '<noscript><span class="btn-pagination disabled">&lt;</span></noscript>';
         }
-        
+
         // Page indicator - simple format like 1/3
         echo '<span id="pagination-info" class="pagination-info">' . $currentPage . '/' . $totalPages . '</span>';
-        
+
         // Next page button - dengan fallback link jika JavaScript tidak tersedia
         if ($currentPage < $totalPages) {
             $nextUrl = api_get_self() . '?' . api_get_cidreq() . '&exerciseId=' . $exerciseId . '&num=' . ($currentPage * $itemsPerPage + 1) . '&reminder=' . $reminder;
@@ -2725,7 +2725,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
             echo '<button type="button" id="btn-next" class="btn-pagination btn-next disabled" disabled>&gt;</button>';
             echo '<noscript><span class="btn-pagination disabled">&gt;</span></noscript>';
         }
-        
+
         echo '</div>';
         echo '</div>';
     }
@@ -2748,59 +2748,59 @@ if ($objExercise->type == ONE_PER_PAGE) {
         var hasDocumentGetElementById = !!(document.getElementById);
         var hasQuerySelector = !!(document.querySelector);
         var hasClassList = !!(document.createElement("div").classList);
-        
+
         /* Legacy JavaScript for old browser compatibility */
         function changePaginationPage(newPage) {
             var grid = document.getElementById ? document.getElementById("question-nav-grid-container") : document.all["question-nav-grid-container"];
             if (!grid) return;
-            
+
             var itemsPerPage = parseInt(grid.getAttribute ? grid.getAttribute("data-items-per-page") : grid.getAttribute("data-items-per-page")) || 20;
             var totalPages = parseInt(grid.getAttribute ? grid.getAttribute("data-total-pages") : grid.getAttribute("data-total-pages")) || 1;
             var totalQuestions = parseInt(grid.getAttribute ? grid.getAttribute("data-total-questions") : grid.getAttribute("data-total-questions")) || 1;
-            
+
             if (newPage < 1 || newPage > totalPages) return;
-            
+
             // Calculate range untuk halaman baru
             var startItem = (newPage - 1) * itemsPerPage + 1;
             var endItem = Math.min(newPage * itemsPerPage, totalQuestions);
-            
+
             // Rebuild grid content
             rebuildGrid(startItem, endItem);
-            
+
             // Update pagination controls
             updatePaginationControls(newPage, totalPages);
-            
+
             // Update data attribute
             if (grid.setAttribute) {
                 grid.setAttribute("data-current-page", newPage);
             }
         }
-        
+
         function rebuildGrid(startItem, endItem) {
             var grid = document.getElementById ? document.getElementById("question-nav-grid-container") : document.all["question-nav-grid-container"];
             if (!grid) return;
-            
+
             // Clear current grid content
             grid.innerHTML = "";
-            
+
             // Build fixed 5x4 grid structure
             for (var row = 0; row < 4; row++) {
                 var rowDiv = document.createElement("div");
                 rowDiv.className = "grid-row";
-                
+
                 for (var col = 0; col < 5; col++) {
                     var gridPosition = row * 5 + col + 1; // Position in 20-item grid (1-20)
                     var questionNum = startItem + gridPosition - 1; // Actual question number
-                    
+
                     if (questionNum <= endItem && window.questionData && window.questionData[questionNum]) {
                         // This grid position has a question
                         var questionInfo = window.questionData[questionNum];
                         var bgcolor = questionInfo.isActive ? "#007bff" : questionInfo.bgcolor;
                         var inlineStyle = "background-color:" + bgcolor + "; border: 2px solid #000; color: #000;";
-                        
+
                         var linkElement = document.createElement("a");
                         linkElement.href = "#";
-                        
+
                         // Create closure for onclick handler (IE-compatible)
                         linkElement.onclick = (function(num, qId) {
                             return function() {
@@ -2808,7 +2808,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
                                 return false;
                             };
                         })(questionNum, questionInfo.questionId);
-                        
+
                         var divElement = document.createElement("div");
                         divElement.className = "question-nav-item grid-cell";
                         divElement.id = "num_" + questionNum;
@@ -2820,7 +2820,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
                             divElement.style.border = "2px solid #000";
                             divElement.style.color = "#000";
                         }
-                        
+
                         // Cross-browser text content
                         if (divElement.textContent !== undefined) {
                             divElement.textContent = questionNum;
@@ -2829,7 +2829,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
                         } else {
                             divElement.innerHTML = questionNum;
                         }
-                        
+
                         linkElement.appendChild(divElement);
                         rowDiv.appendChild(linkElement);
                     } else {
@@ -2839,11 +2839,11 @@ if ($objExercise->type == ONE_PER_PAGE) {
                         rowDiv.appendChild(emptyDiv);
                     }
                 }
-                
+
                 grid.appendChild(rowDiv);
             }
         }
-        
+
         function updatePaginationControls(currentPage, totalPages) {
             // Update info pagination - cross-browser compatible
             var bottomInfo = document.getElementById ? document.getElementById("pagination-info") : document.all["pagination-info"];
@@ -2857,11 +2857,11 @@ if ($objExercise->type == ONE_PER_PAGE) {
                     bottomInfo.innerHTML = infoText;
                 }
             }
-            
+
             // Update button states - simple approach
             var prevBtn = document.getElementById ? document.getElementById("btn-prev") : document.all["btn-prev"];
             var nextBtn = document.getElementById ? document.getElementById("btn-next") : document.all["btn-next"];
-            
+
             if (prevBtn) {
                 if (currentPage > 1) {
                     prevBtn.disabled = false;
@@ -2875,7 +2875,7 @@ if ($objExercise->type == ONE_PER_PAGE) {
                     prevBtn.onclick = null;
                 }
             }
-            
+
             if (nextBtn) {
                 if (currentPage < totalPages) {
                     nextBtn.disabled = false;

@@ -37,7 +37,7 @@ if (empty($objExercise)) {
     $objExercise = new Exercise();
     $exercise_stat_info = $objExercise->get_stat_track_exercise_info_by_exe_id($exeId);
     if (!empty($exercise_stat_info) && isset($exercise_stat_info['exe_exo_id'])) {
-        header('Location: overview.php?exerciseId='.$exercise_stat_info['exe_exo_id'].'&'.api_get_cidreq());
+        header('Location: '.api_get_path(WEB_CODE_PATH).'exercise/overview.php?exerciseId='.$exercise_stat_info['exe_exo_id'].'&'.api_get_cidreq());
         exit;
     }
     api_not_allowed(true);
@@ -281,7 +281,7 @@ if (!empty($aiCfg['enabled'])) {
             AiEvaluationLib::queue($exeId, $qId, $exercise_stat_info['exe_user_id'], (float)$question->weighting);
         }
     }
-    
+
     // Process pending AI evaluations immediately (untuk avoid stuck di pending)
     if (!empty($aiCfg['enabled'])) {
         $maxAttempts = 3; // Process maksimal 3 items untuk avoid timeout
