@@ -23,6 +23,32 @@ Database::query("CREATE TABLE IF NOT EXISTS $tbl (
     UNIQUE KEY uq_exe_question (exe_id, question_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+$logTbl = Database::get_main_table('ai_evaluation_log');
+Database::query("CREATE TABLE IF NOT EXISTS $logTbl (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    queue_id        INT DEFAULT NULL,
+    exe_id          INT NOT NULL,
+    question_id     INT NOT NULL,
+    student_id      INT NOT NULL,
+    teacher_id      INT DEFAULT NULL,
+    student_name    VARCHAR(255) DEFAULT NULL,
+    teacher_name    VARCHAR(255) DEFAULT NULL,
+    question_text   LONGTEXT NULL,
+    answer_text     LONGTEXT NULL,
+    ai_answer       LONGTEXT NULL,
+    status          VARCHAR(20) NOT NULL,
+    error_message   LONGTEXT NULL,
+    provider        VARCHAR(40) DEFAULT NULL,
+    retry_count     INT NOT NULL DEFAULT 0,
+    start_date      DATETIME DEFAULT NULL,
+    end_date        DATETIME DEFAULT NULL,
+    created_at      DATETIME NOT NULL,
+    KEY idx_status_created (status, created_at),
+    KEY idx_exe_question (exe_id, question_id),
+    KEY idx_student (student_id),
+    KEY idx_queue (queue_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
 // Tambah kolom confidence_score jika tabel sudah ada tapi kolom belum ada
 $columns = Database::query("SHOW COLUMNS FROM $tbl LIKE 'confidence_score'");
 if (Database::num_rows($columns) === 0) {
