@@ -168,6 +168,14 @@ if (
     && isset($_POST['ai_eval_process_queue'])
     && (api_is_platform_admin() || api_is_course_admin() || api_is_course_tutor() || api_is_session_general_coach())
 ) {
+    @ignore_user_abort(true);
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(0);
+    }
+    if (function_exists('session_status') && PHP_SESSION_ACTIVE === session_status()) {
+        @session_write_close();
+    }
+
     require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
     $queueTable = Database::get_main_table(AiEvaluationLib::TABLE);
     $exerciseIdInt = (int) $exercise_id;
@@ -224,59 +232,29 @@ if (
         exit;
     }
 
-    $batchSize = $isAsyncRequest ? 5 : 100;
-    $processed = AiEvaluationLib::processBatch($batchSize, true);
+    $started = AiEvaluationLib::startBackgroundWorker();
 
     if ($isAsyncRequest) {
-        $remainingCountRes = Database::query(
-            "SELECT COUNT(*) AS c
-             FROM $queueTable q
-             INNER JOIN $TBL_TRACK_EXERCISES te ON te.exe_id = q.exe_id
-             WHERE te.exe_exo_id = $exerciseIdInt
-               AND q.status = 'pending'
-               AND (q.next_attempt_at IS NULL OR q.next_attempt_at <= UTC_TIMESTAMP())"
-        );
-        $remainingCountRow = Database::fetch_array($remainingCountRes, 'ASSOC');
-        $remainingPending = (int) ($remainingCountRow['c'] ?? 0);
-
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode([
-            'success' => true,
-            'processed' => $processed,
+            'success' => $started,
+            'processed' => 0,
             'total_pending' => $totalPending,
-            'remaining_pending' => $remainingPending,
-            'message' => $processed > 0
-                ? 'Queue AI berhasil diproses: '.$processed.' item dalam batch ini.'
-                : 'Tidak ada queue AI yang bisa diproses.',
+            'remaining_pending' => $totalPending,
+            'message' => $started
+                ? 'Worker AI dimulai di background.'
+                : 'Gagal memulai worker AI background.',
         ]);
         exit;
     }
 
-    $afterStatsRes = Database::query(
-        "SELECT q.id, q.exe_id, q.question_id, q.student_id, q.status, q.provider, q.requested_at, q.started_at, q.completed_at, q.next_attempt_at, q.last_error_at, q.ai_score, q.confidence_score, q.error_message, LEFT(q.raw_response, 500) AS raw_response_excerpt
-         FROM $queueTable q
-         INNER JOIN $TBL_TRACK_EXERCISES te ON te.exe_id = q.exe_id
-         WHERE te.exe_exo_id = $exerciseIdInt
-         ORDER BY q.id DESC
-         LIMIT 10"
-    );
-    $afterSummaryRes = Database::query(
-        "SELECT q.status, COUNT(*) AS c
-         FROM $queueTable q
-         INNER JOIN $TBL_TRACK_EXERCISES te ON te.exe_id = q.exe_id
-         WHERE te.exe_exo_id = $exerciseIdInt
-         GROUP BY q.status"
-    );
-    $afterStats = [];
-    while ($afterRow = Database::fetch_array($afterSummaryRes, 'ASSOC')) {
-        $afterStats[$afterRow['status']] = (int) $afterRow['c'];
-    }
+    $message = $started
+        ? 'Worker AI dimulai di background.'
+        : 'Gagal memulai worker AI background.';
     Display::addFlash(
         Display::return_message(
-            $processed > 0
-                ? 'Queue AI berhasil diproses: '.$processed.' item.'
-                : 'Tidak ada queue AI yang bisa diproses.',
-            $processed > 0 ? 'confirm' : 'warning',
+            $message,
+            $started ? 'confirm' : 'warning',
             false
         )
     );
@@ -1141,91 +1119,33 @@ $gridJs = Display::grid_js(
     {
         var $button = $('#ai-process-queue-btn');
         var $form = $button.closest('form');
-        var processedSoFar = 0;
-        var totalItems = 0;
-        var statusUrl = $form.attr('action');
-
-        function runBatch()
-        {
-            $.ajax({
-                type: 'POST',
-                url: $form.attr('action'),
-                data: $form.serialize() + '&ai_eval_async=1',
-                dataType: 'json'
-            }).done(function (response) {
-                if (!response || response.success === false) {
-                    updateAiProcessModal(response && response.message ? response.message : 'Provider AI offline atau tidak bisa diakses.', true);
-                    $button.prop('disabled', false);
-                    return;
-                }
-
-                if (!totalItems) {
-                    totalItems = parseInt(response.total_pending || 0, 10);
-                }
-
-                processedSoFar = Math.min(
-                    totalItems,
-                    processedSoFar + parseInt(response.processed || 0, 10)
-                );
-                updateAiProcessCounter(processedSoFar, totalItems);
-
-                if (response.processed > 0 && parseInt(response.remaining_pending || 0, 10) > 0) {
-                    updateAiProcessModal('Memproses antrean AI. Mohon tunggu sampai selesai.', false);
-                    window.setTimeout(runBatch, 150);
-                    return;
-                }
-
-                updateAiProcessModal(
-                    totalItems > 0
-                        ? 'Selesai memproses ' + Math.min(processedSoFar, totalItems) + ' dari ' + totalItems + ' item.'
-                        : 'Tidak ada queue AI yang bisa diproses.',
-                    false
-                );
-                window.setTimeout(function () {
-                    window.location.reload();
-                }, 800);
-            }).fail(function () {
-                updateAiProcessModal('Gagal memproses antrean AI. Silakan coba lagi.', true);
-                $button.prop('disabled', false);
-            });
-        }
 
         $button.prop('disabled', true);
-        updateAiProcessModal('Mengecek antrean AI. Mohon tunggu sebentar.', false);
-        $('#ai-process-modal-counter').text('Mengecek total antrean...');
+        updateAiProcessModal('Menjalankan worker AI di background. Mohon tunggu sebentar.', false);
+        $('#ai-process-modal-counter').text('Menyiapkan worker...');
         $('#ai-process-modal').modal('show');
 
-        window.setTimeout(function() {
-            $.ajax({
-                type: 'POST',
-                url: statusUrl,
-                data: $form.serialize() + '&ai_eval_async=1&ai_eval_status_only=1',
-                dataType: 'json'
-            }).done(function (response) {
-                if (!response || response.success === false) {
-                    updateAiProcessModal(response && response.message ? response.message : 'Provider AI offline atau tidak bisa diakses.', true);
-                    $button.prop('disabled', false);
-                    return;
-                }
-
-                totalItems = parseInt(response.total_pending || 0, 10);
-                updateAiProcessCounter(0, totalItems);
-
-                if (totalItems <= 0) {
-                    updateAiProcessModal('Tidak ada queue AI yang bisa diproses.', false);
-                    window.setTimeout(function () {
-                        window.location.reload();
-                    }, 800);
-                    return;
-                }
-
-                updateAiProcessModal('Memproses antrean AI. Mohon tunggu sampai selesai.', false);
-                runBatch();
-            }).fail(function () {
-                updateAiProcessModal('Gagal mengecek antrean AI. Silakan coba lagi.', true);
+        $.ajax({
+            type: 'POST',
+            url: $form.attr('action'),
+            data: $form.serialize() + '&ai_eval_async=1',
+            dataType: 'json'
+        }).done(function (response) {
+            if (!response || response.success === false) {
+                updateAiProcessModal(response && response.message ? response.message : 'Provider AI offline atau tidak bisa diakses.', true);
                 $button.prop('disabled', false);
-            });
-        }, 50);
+                return;
+            }
+
+            updateAiProcessCounter(0, parseInt(response.total_pending || 0, 10));
+            updateAiProcessModal(response.message || 'Worker AI dimulai di background.', false);
+            window.setTimeout(function () {
+                window.location.reload();
+            }, 1200);
+        }).fail(function () {
+            updateAiProcessModal('Gagal memproses antrean AI. Silakan coba lagi.', true);
+            $button.prop('disabled', false);
+        });
     }
 
     $(function() {

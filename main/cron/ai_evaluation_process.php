@@ -25,8 +25,9 @@ if (empty($cfg['enabled'])) {
     exit;
 }
 
-if (PHP_SAPI !== 'cli') {
-    @ignore_user_abort(true);
+@ignore_user_abort(true);
+if (function_exists('session_status') && PHP_SESSION_ACTIVE === session_status()) {
+    @session_write_close();
 }
 @set_time_limit(0);
 

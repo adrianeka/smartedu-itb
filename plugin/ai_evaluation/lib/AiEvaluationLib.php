@@ -19,6 +19,7 @@ class AiEvaluationLib
     private const DEFAULT_MAX_RETRY_DELAY_SECONDS = 300;
     private const DEFAULT_RUNNING_TIMEOUT_MINUTES = 10;
     private static bool $backgroundWorkerTriggered = false;
+    private static bool $backgroundWorkerScheduled = false;
 
     // =========================================================================
     // BOOTSTRAP
@@ -130,6 +131,8 @@ class AiEvaluationLib
             return;
         }
 
+        self::scheduleBackgroundWorker();
+
         self::ensureTable();
         $tbl = Database::get_main_table(self::TABLE);
 
@@ -156,6 +159,27 @@ class AiEvaluationLib
             'requested_at' => $queuedAt,
             'retry_count'  => 0,
         ]);
+
+        if ($queueId) {
+            self::writeExecutionLog([
+                'queue_id'      => (int) $queueId,
+                'exe_id'        => $exeId,
+                'question_id'   => $questionId,
+                'student_id'    => $studentId,
+                'teacher_id'    => null,
+                'student_name'  => self::getLogDisplayName($studentId, 'Student'),
+                'teacher_name'  => 'System',
+                'question_text' => $logContent['question_text'],
+                'answer_text'   => $logContent['answer_text'],
+                'ai_answer'     => null,
+                'status'        => 'pending',
+                'error_message' => null,
+                'provider'      => self::getConfig()['provider'] ?? null,
+                'retry_count'   => 0,
+                'start_date'    => $queuedAt,
+                'end_date'      => $queuedAt,
+            ]);
+        }
 
         self::triggerBackgroundWorker();
     }
@@ -664,6 +688,101 @@ class AiEvaluationLib
     // PRIVATE HELPERS
     // =========================================================================
 
+    private static function getLogDisplayName(?int $userId, string $fallback): string
+    {
+        if ($userId === null || $userId <= 0) {
+            return $fallback;
+        }
+
+        $userInfo = api_get_user_info($userId);
+        if (!empty($userInfo['complete_name'])) {
+            return (string) $userInfo['complete_name'];
+        }
+
+        return $fallback . ' #' . $userId;
+    }
+
+    private static function getExecutionLogContent(int $exeId, int $questionId): array
+    {
+        $content = [
+            'question_text' => null,
+            'answer_text'   => null,
+        ];
+
+        $trackTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_EXERCISES);
+        $trackRes = Database::query("SELECT c_id FROM $trackTable WHERE exe_id = $exeId LIMIT 1");
+        if (!Database::num_rows($trackRes)) {
+            return $content;
+        }
+
+        $trackRow = Database::fetch_array($trackRes, 'ASSOC');
+        $courseInfo = api_get_course_info_by_id($trackRow['c_id']);
+        if (!$courseInfo) {
+            return $content;
+        }
+
+        $question = Question::read($questionId, $courseInfo);
+        if ($question) {
+            $content['question_text'] = mb_substr(strip_tags((string) $question->question), 0, 1500);
+        }
+
+        $attemptTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_ATTEMPT);
+        $attemptRes = Database::query(
+            "SELECT answer FROM $attemptTable WHERE exe_id = $exeId AND question_id = $questionId LIMIT 1"
+        );
+        if (Database::num_rows($attemptRes)) {
+            $attempt = Database::fetch_array($attemptRes, 'ASSOC');
+            $content['answer_text'] = mb_substr(trim((string) ($attempt['answer'] ?? '')), 0, 2000);
+        }
+
+        return $content;
+    }
+
+    private static function writeExecutionLog(array $payload): void
+    {
+        self::ensureLogTable();
+        $tbl = Database::get_main_table(self::LOG_TABLE);
+
+        Database::insert($tbl, [
+            'queue_id'      => $payload['queue_id'] ?? null,
+            'exe_id'        => (int) ($payload['exe_id'] ?? 0),
+            'question_id'   => (int) ($payload['question_id'] ?? 0),
+            'student_id'    => (int) ($payload['student_id'] ?? 0),
+            'teacher_id'    => !empty($payload['teacher_id']) ? (int) $payload['teacher_id'] : null,
+            'student_name'  => $payload['student_name'] ?? null,
+            'teacher_name'  => $payload['teacher_name'] ?? null,
+            'question_text' => $payload['question_text'] ?? null,
+            'answer_text'   => $payload['answer_text'] ?? null,
+            'ai_answer'     => $payload['ai_answer'] ?? null,
+            'status'        => (string) ($payload['status'] ?? 'error'),
+            'error_message' => $payload['error_message'] ?? null,
+            'provider'      => $payload['provider'] ?? null,
+            'retry_count'   => (int) ($payload['retry_count'] ?? 0),
+            'start_date'    => $payload['start_date'] ?? null,
+            'end_date'      => $payload['end_date'] ?? null,
+            'created_at'    => api_get_utc_datetime(),
+        ]);
+    }
+
+    private static function buildAiAnswerText(array $parsed, float $maxScore): string
+    {
+        $score = isset($parsed['score']) ? (float) $parsed['score'] : 0.0;
+        $feedback = trim((string) ($parsed['feedback'] ?? ''));
+        $parts = [
+            'Score: ' . $score . ' / ' . $maxScore,
+        ];
+
+        if ($feedback !== '') {
+            $parts[] = 'Feedback: ' . $feedback;
+        }
+
+        if (isset($parsed['confidence'])) {
+            $parts[] = 'Confidence: ' . round((float) $parsed['confidence'] * 100) . ' %';
+        }
+
+        return implode("\n", $parts);
+    }
+
     private static function buildPrompt(
         array $cfg,
         string $question,
@@ -1083,6 +1202,36 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
         return gmdate('Y-m-d H:i:s', time() + max(0, $seconds));
     }
 
+    private static function scheduleBackgroundWorker(): void
+    {
+        if (self::$backgroundWorkerScheduled || PHP_SAPI === 'cli') {
+            return;
+        }
+
+        self::$backgroundWorkerScheduled = true;
+
+        if (function_exists('ignore_user_abort')) {
+            @ignore_user_abort(true);
+        }
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
+        if (function_exists('session_status') && PHP_SESSION_ACTIVE === session_status()) {
+            @session_write_close();
+        }
+
+        register_shutdown_function([self::class, 'triggerBackgroundWorker']);
+    }
+
+    public static function startBackgroundWorker(): bool
+    {
+        self::triggerBackgroundWorker();
+
+        return true;
+    }
+
     private static function triggerBackgroundWorker(): void
     {
         if (self::$backgroundWorkerTriggered || PHP_SAPI === 'cli') {
@@ -1091,7 +1240,15 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
         self::$backgroundWorkerTriggered = true;
 
-        $workerUrl = api_get_path(WEB_CODE_PATH) . 'cron/ai_evaluation_process.php?source=queue';
+        $workerPath = api_get_path(WEB_CODE_PATH) . 'cron/ai_evaluation_process.php?source=queue';
+        if (preg_match('#^https?://#i', $workerPath)) {
+            $workerUrl = $workerPath;
+        } else {
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $host = $_SERVER['HTTP_HOST'] ?? ($_SERVER['SERVER_NAME'] ?? 'localhost');
+            $workerUrl = $scheme . '://' . $host . $workerPath;
+        }
+
         $parts = parse_url($workerUrl);
 
         if (empty($parts['host']) || empty($parts['path'])) {

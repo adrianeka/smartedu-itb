@@ -97,16 +97,21 @@ function aiEvaluationLogFormatText(?string $value, int $length = 260): string
 function aiEvaluationLogStatusBadge(string $status): string
 {
     $map = [
-        'completed' => ['success', 'Completed'],
-        'error' => ['danger', 'Error'],
-        'retry' => ['warning', 'Retry'],
-        'pending' => ['info', 'Pending'],
-        'running' => ['primary', 'Running'],
+        'completed' => ['#2e7d32', 'Completed'],
+        'error' => ['#c62828', 'Error'],
+        'retry' => ['#ef6c00', 'Retry'],
+        'pending' => ['#0277bd', 'Pending'],
+        'running' => ['#1565c0', 'Running'],
+        'flagged' => ['#6a1b9a', 'Flagged'],
     ];
 
-    [$class, $label] = $map[$status] ?? ['default', ucfirst($status)];
+    [$color, $label] = $map[$status] ?? ['#616161', ucfirst($status)];
 
-    return '<span class="badge badge-' . $class . '">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</span>';
+    return '<span class="badge" style="display:inline-block;padding:4px 8px;border-radius:10px;background-color:'
+        . $color
+        . ';color:#fff;line-height:1.2;">'
+        . htmlspecialchars($label, ENT_QUOTES, 'UTF-8')
+        . '</span>';
 }
 
 function aiEvaluationLogFormatWib(?string $value): string
