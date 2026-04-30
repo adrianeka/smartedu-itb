@@ -1213,9 +1213,9 @@ class FillBlanks extends Question
     public static function getHtmlDisplayForAnswer(
         $answer,
         $feedbackType,
+        $exercise,
         $resultsDisabled = false,
-        $showTotalScoreAndUserChoices = false,
-        $exercise
+        $showTotalScoreAndUserChoices = false
     ) {
         $result = '';
         $listStudentAnswerInfo = self::getAnswerInfo($answer, true);
@@ -1279,14 +1279,16 @@ class FillBlanks extends Question
         $correct,
         $right,
         $feedbackType,
+        $exercise,
         $resultsDisabled = false,
-        $showTotalScoreAndUserChoices = false,
-        $exercise
+        $showTotalScoreAndUserChoices = false
     ) {
         $hideExpectedAnswer = false;
         $hideUserSelection = false;
-        if (!$exercise->showExpectedChoiceColumn()) {
-            $hideExpectedAnswer = true;
+        if ($exercise && is_object($exercise) && method_exists($exercise, 'showExpectedChoiceColumn')) {
+            if (!$exercise->showExpectedChoiceColumn()) {
+                $hideExpectedAnswer = true;
+            }
         }
         switch ($resultsDisabled) {
             case RESULT_DISABLE_SHOW_SCORE_AND_EXPECTED_ANSWERS_AND_RANKING:
@@ -1375,18 +1377,18 @@ class FillBlanks extends Question
         $answer,
         $correct,
         $feedbackType,
+        $exercise,
         $resultsDisabled = false,
-        $showTotalScoreAndUserChoices = false,
-        $exercise
+        $showTotalScoreAndUserChoices = false
     ) {
         return self::getHtmlAnswer(
             $answer,
             $correct,
             true,
             $feedbackType,
+            $exercise,
             $resultsDisabled,
-            $showTotalScoreAndUserChoices,
-            $exercise
+            $showTotalScoreAndUserChoices
         );
     }
 
@@ -1405,18 +1407,18 @@ class FillBlanks extends Question
         $answer,
         $correct,
         $feedbackType,
+        $exercise,
         $resultsDisabled = false,
-        $showTotalScoreAndUserChoices = false,
-        $exercise
+        $showTotalScoreAndUserChoices = false
     ) {
         return self::getHtmlAnswer(
             $answer,
             $correct,
             false,
             $feedbackType,
+            $exercise,
             $resultsDisabled,
-            $showTotalScoreAndUserChoices,
-            $exercise
+            $showTotalScoreAndUserChoices
         );
     }
 

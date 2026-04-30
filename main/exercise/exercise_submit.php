@@ -335,6 +335,204 @@ $htmlHeadXtra[] = '<script>
 })();
 </script>';
 
+// JavaScript to allow toggling (unselecting) radio buttons by clicking on them again
+$htmlHeadXtra[] = '<script>
+$(document).ready(function() {
+    // Allow unselecting radio button by clicking on it again (for student answers)
+    $(document).on("mousedown", "input[type=radio][name^=\'choice[\']", function() {
+        // Store if this radio was already checked before the click
+        $(this).data("wasChecked", $(this).is(":checked"));
+    });
+    
+    $(document).on("click", "input[type=radio][name^=\'choice[\']", function() {
+        if ($(this).data("wasChecked")) {
+            // If it was already checked, uncheck it
+            $(this).prop("checked", false);
+        }
+    });
+});
+</script>';
+
+// JavaScript to prevent students from leaving the exam page
+$htmlHeadXtra[] = '<script>
+$(document).ready(function() {
+    // Flag to allow form submission and exercise navigation
+    window.allowLeave = false;
+    
+    // Function to check if URL is exercise-related (allowed navigation)
+    function isExerciseNavigation(url) {
+        if (!url) return false;
+        return url.indexOf("exercise_submit") !== -1 || 
+               url.indexOf("exercise_result") !== -1 || 
+               url.indexOf("exercise_reminder") !== -1 ||
+               url.indexOf("save_now") !== -1 ||
+               url.indexOf("exerciseId") !== -1;
+    }
+    
+    // Intercept beforeunload event to show warning when trying to leave
+    $(window).on("beforeunload", function(e) {
+        if (!window.allowLeave) {
+            var message = "Anda tidak dapat meninggalkan halaman ujian. Silakan selesaikan ujian terlebih dahulu.";
+            e.preventDefault();
+            e.returnValue = message;
+            return message;
+        }
+    });
+    
+    // Allow leaving when submitting the exercise form
+    $(document).on("submit", "#exercise_form, form[name=frm_exercise], form", function() {
+        window.allowLeave = true;
+    });
+    
+    // Allow leaving when clicking submit/validate buttons or question navigation
+    $(document).on("click", ".question-validate-btn, button[name=submitQuestion], input[name=submitQuestion], #submit_save, .btn-primary[type=submit], .question-nav-item, [onclick*=save_now], [href*=exercise_submit], [href*=exercise_result], [href*=exercise_reminder], .btn-pagination, .btn-prev, .btn-next, #btn-prev, #btn-next, .exercise_save_now_button, button[name=save_now]", function() {
+        window.allowLeave = true;
+    });
+    
+    // Allow navigation within exercise when clicking any link to exercise pages
+    $(document).on("click", "a", function() {
+        var href = $(this).attr("href") || "";
+        if (isExerciseNavigation(href)) {
+            window.allowLeave = true;
+        }
+    });
+    
+    // Prevent back button navigation
+    history.pushState(null, null, location.href);
+    $(window).on("popstate", function(e) {
+        history.pushState(null, null, location.href);
+        alert("Anda tidak dapat kembali ke halaman sebelumnya selama ujian berlangsung. Silakan selesaikan ujian terlebih dahulu.");
+    });
+    
+    // ==================== BLOCK NAVIGATION LINKS ====================
+    
+    // Single handler for ALL links to prevent duplicate alerts
+    $(document).on("click", "a", function(e) {
+        var href = $(this).attr("href") || "";
+        var target = $(this).attr("target") || "";
+        
+        // Allow form submission buttons styled as links
+        if ($(this).hasClass("question-validate-btn") || $(this).hasClass("btn-primary")) {
+            window.allowLeave = true;
+            return true;
+        }
+        
+        // Allow pagination buttons (next/prev question)
+        if ($(this).hasClass("btn-pagination") || $(this).hasClass("btn-prev") || $(this).hasClass("btn-next")) {
+            window.allowLeave = true;
+            return true;
+        }
+        
+        // Allow question navigation items
+        if ($(this).hasClass("question-nav-item") || $(this).closest(".question-nav-grid").length > 0) {
+            window.allowLeave = true;
+            return true;
+        }
+        
+        // Allow question navigation within exercise
+        if (isExerciseNavigation(href)) {
+            window.allowLeave = true;
+            return true;
+        }
+        
+        // Allow anchor links and javascript void
+        if (href === "#" || href === "" || href.indexOf("javascript:") === 0) {
+            return true;
+        }
+        
+        // Allow links that open in new tab/window (external resources for exercise)
+        if (target === "_blank") {
+            return true;
+        }
+        
+        // Block all other navigation with single alert
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        alert("Anda tidak dapat meninggalkan halaman ujian. Silakan selesaikan ujian terlebih dahulu.");
+        return false;
+    });
+    
+    // ==================== HIDE NAVIGATION ELEMENTS ====================
+    
+    // Hide logout button
+    $("a[href*=logout], a[href*=Logout], .logout, #logout").hide();
+    
+    // ==================== BLOCK KEYBOARD SHORTCUTS ====================
+    
+    // Block keyboard shortcuts for navigation (Ctrl+W, Alt+F4, F5, etc.)
+    $(document).on("keydown", function(e) {
+        // Ctrl+W or Cmd+W (close tab)
+        if ((e.ctrlKey || e.metaKey) && e.keyCode == 87) {
+            e.preventDefault();
+            alert("Anda tidak dapat menutup halaman ujian. Silakan selesaikan ujian terlebih dahulu.");
+            return false;
+        }
+        // F5 (refresh)
+        if (e.keyCode == 116) {
+            e.preventDefault();
+            alert("Anda tidak dapat me-refresh halaman selama ujian berlangsung.");
+            return false;
+        }
+        // Ctrl+R or Cmd+R (refresh)
+        if ((e.ctrlKey || e.metaKey) && e.keyCode == 82) {
+            e.preventDefault();
+            alert("Anda tidak dapat me-refresh halaman selama ujian berlangsung.");
+            return false;
+        }
+        // Alt+Left Arrow (back)
+        if (e.altKey && e.keyCode == 37) {
+            e.preventDefault();
+            alert("Anda tidak dapat kembali ke halaman sebelumnya selama ujian berlangsung.");
+            return false;
+        }
+        // Ctrl+L (address bar focus - to prevent typing new URL)
+        if ((e.ctrlKey || e.metaKey) && e.keyCode == 76) {
+            e.preventDefault();
+            alert("Anda tidak dapat mengakses address bar selama ujian berlangsung.");
+            return false;
+        }
+        // Alt+Home (go to homepage)
+        if (e.altKey && e.keyCode == 36) {
+            e.preventDefault();
+            alert("Anda tidak dapat meninggalkan halaman ujian.");
+            return false;
+        }
+        // Backspace (when not in input/textarea) - some browsers use this for back navigation
+        if (e.keyCode == 8) {
+            var target = e.target || e.srcElement;
+            var tagName = target.tagName.toLowerCase();
+            if (tagName !== "input" && tagName !== "textarea" && !target.isContentEditable) {
+                e.preventDefault();
+                return false;
+            }
+        }
+    });
+    
+    // Block right-click context menu to prevent "Back" option
+    $(document).on("contextmenu", function(e) {
+        e.preventDefault();
+        return false;
+    });
+});
+</script>';
+
+// CSS to visually indicate exam lockdown mode
+$htmlHeadXtra[] = '<style>
+/* Hide logout that could leave exam */
+body.exam-lockdown a[href*="logout"],
+body.exam-lockdown .logout {
+    display: none !important;
+}
+</style>';
+
+// Add exam-lockdown class to body via JavaScript
+$htmlHeadXtra[] = '<script>
+$(document).ready(function() {
+    $("body").addClass("exam-lockdown");
+});
+</script>';
+
 if (api_get_configuration_value('quiz_prevent_copy_paste')) {
     $htmlHeadXtra[] = '<script src="'.api_get_path(WEB_LIBRARY_JS_PATH).'jquery.nocopypaste.js"></script>';
 }
@@ -1699,6 +1897,9 @@ echo '<script>
     }
 
     function save_now(question_id, url_extra, clicked_num) {
+        // Allow page navigation for exercise
+        window.allowLeave = true;
+        
         // 1. Normal choice inputs
         var my_choice = $(\'*[name*="choice[\'+question_id+\']"]\').serialize();
 
@@ -2751,6 +2952,9 @@ if ($objExercise->type == ONE_PER_PAGE) {
         
         /* Legacy JavaScript for old browser compatibility */
         function changePaginationPage(newPage) {
+            // Allow page navigation for exercise
+            window.allowLeave = true;
+            
             var grid = document.getElementById ? document.getElementById("question-nav-grid-container") : document.all["question-nav-grid-container"];
             if (!grid) return;
             

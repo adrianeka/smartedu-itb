@@ -95,6 +95,11 @@ class Redirect
                         }
                         break;
                     case STUDENT:
+                        // Check for active exercise first
+                        $activeExerciseUrl = LoginRedirection::getActiveExerciseUrl();
+                        if (!empty($activeExerciseUrl)) {
+                            self::navigate($activeExerciseUrl);
+                        }
                         $redir = api_get_setting('student_page_after_login');
                         if (!empty($redir)) {
                             self::navigate(api_get_path(WEB_PATH).$redir);

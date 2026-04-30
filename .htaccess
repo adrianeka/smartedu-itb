@@ -137,6 +137,6 @@ ErrorDocument 401 /error_general.php
 ErrorDocument 503 /error_general.php
 
 # PHP Error Settings - Ensure errors are handled gracefully
-php_flag display_errors Off
-php_flag log_errors On
-php_value error_reporting "E_COMPILE_ERROR | E_ERROR | E_CORE_ERROR"
+# php_flag display_errors Off
+# php_flag log_errors On
+# php_value error_reporting "E_COMPILE_ERROR | E_ERROR | E_CORE_ERROR"
