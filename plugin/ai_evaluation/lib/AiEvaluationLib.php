@@ -36,6 +36,7 @@ class AiEvaluationLib
             student_id    INT NOT NULL,
             status        VARCHAR(20)   NOT NULL DEFAULT 'pending',
             provider      VARCHAR(40)   DEFAULT NULL,
+            model         VARCHAR(120)  DEFAULT NULL,
             requested_at  DATETIME      NOT NULL,
             started_at    DATETIME      DEFAULT NULL,
             completed_at  DATETIME      DEFAULT NULL,
@@ -69,6 +70,11 @@ class AiEvaluationLib
             Database::query("ALTER TABLE $tbl ADD INDEX idx_status_next_attempt (status, next_attempt_at, requested_at)");
         }
 
+        $hasModel = Database::query("SHOW COLUMNS FROM $tbl LIKE 'model'");
+        if (!Database::num_rows($hasModel)) {
+            Database::query("ALTER TABLE $tbl ADD COLUMN model VARCHAR(120) DEFAULT NULL AFTER provider");
+        }
+
         self::ensureLogTable();
     }
 
@@ -91,6 +97,7 @@ class AiEvaluationLib
             status          VARCHAR(20) NOT NULL,
             error_message   LONGTEXT NULL,
             provider        VARCHAR(40) DEFAULT NULL,
+            model           VARCHAR(120) DEFAULT NULL,
             retry_count     INT NOT NULL DEFAULT 0,
             start_date      DATETIME DEFAULT NULL,
             end_date        DATETIME DEFAULT NULL,
@@ -102,6 +109,11 @@ class AiEvaluationLib
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
         Database::query($sql);
+
+        $hasModel = Database::query("SHOW COLUMNS FROM $tbl LIKE 'model'");
+        if (!Database::num_rows($hasModel)) {
+            Database::query("ALTER TABLE $tbl ADD COLUMN model VARCHAR(120) DEFAULT NULL AFTER provider");
+        }
     }
 
     // =========================================================================
@@ -111,10 +123,139 @@ class AiEvaluationLib
     public static function getConfig(): ?array
     {
         $cfg = api_get_configuration_value('ai_evaluation');
-        if (!$cfg || empty($cfg['enabled'])) {
+        if (!is_array($cfg)) {
+            $cfg = [];
+        }
+
+        $pluginKeys = [
+            'enabled',
+            'provider',
+            'api_key',
+            'endpoint',
+            'model',
+            'temperature',
+            'max_output_tokens',
+            'thinking_budget',
+            'timeout_seconds',
+            'default_max_score',
+            'fallback_local',
+            'max_retries',
+            'verify_ssl',
+            'prompt_template',
+        ];
+
+        foreach ($pluginKeys as $key) {
+            $pluginValue = api_get_plugin_setting('ai_evaluation', $key);
+            if ($pluginValue === null || $pluginValue === '') {
+                continue;
+            }
+            $cfg[$key] = $pluginValue;
+        }
+
+        $enabled = self::toBool($cfg['enabled'] ?? false);
+        if (!$enabled) {
             return null;
         }
+
+        $cfg['enabled'] = true;
+        $cfg['provider'] = self::normalizeProvider((string) ($cfg['provider'] ?? 'gemini'));
+
+        if (isset($cfg['verify_ssl'])) {
+            $cfg['verify_ssl'] = self::toBool($cfg['verify_ssl']);
+        }
+
+        if (isset($cfg['temperature'])) {
+            $cfg['temperature'] = (float) $cfg['temperature'];
+        }
+
+        if (isset($cfg['max_output_tokens'])) {
+            $cfg['max_output_tokens'] = (int) $cfg['max_output_tokens'];
+        }
+
+        if (isset($cfg['timeout_seconds'])) {
+            $cfg['timeout_seconds'] = (int) $cfg['timeout_seconds'];
+        }
+
+        if (isset($cfg['thinking_budget'])) {
+            $cfg['thinking_budget'] = (int) $cfg['thinking_budget'];
+        }
+
+        if (isset($cfg['default_max_score'])) {
+            $cfg['default_max_score'] = (float) $cfg['default_max_score'];
+        }
+
+        if (isset($cfg['max_retries'])) {
+            $cfg['max_retries'] = (int) $cfg['max_retries'];
+        }
+
+        $cfg['model'] = trim((string) ($cfg['model'] ?? ''));
+        $cfg['endpoint'] = trim((string) ($cfg['endpoint'] ?? ''));
+        if ($cfg['endpoint'] === '') {
+            $cfg['endpoint'] = self::defaultEndpoint($cfg['provider'], $cfg['model']);
+        }
+
         return $cfg;
+    }
+
+    private static function normalizeProvider(string $provider): string
+    {
+        $provider = strtolower(trim($provider));
+
+        if ($provider === '' || $provider === 'google') {
+            return 'gemini';
+        }
+
+        $aliases = [
+            'gpt' => 'openai',
+            'chatgpt' => 'openai',
+            'anthropic' => 'claude',
+        ];
+
+        return $aliases[$provider] ?? $provider;
+    }
+
+    private static function defaultModel(string $provider): string
+    {
+        switch ($provider) {
+            case 'openai':
+                return 'gpt-4o-mini';
+            case 'claude':
+                return 'claude-3-5-haiku-latest';
+            case 'deepseek':
+                return 'deepseek-chat';
+            case 'gemini':
+                return 'gemini-2.5-flash';
+            default:
+                return 'gpt-4o-mini';
+        }
+    }
+
+    private static function defaultEndpoint(string $provider, string $model = ''): string
+    {
+        $model = $model !== '' ? $model : self::defaultModel($provider);
+
+        switch ($provider) {
+            case 'openai':
+                return 'https://api.openai.com/v1/chat/completions';
+            case 'claude':
+                return 'https://api.anthropic.com/v1/messages';
+            case 'deepseek':
+                return 'https://api.deepseek.com/chat/completions';
+            case 'gemini':
+                return 'https://generativelanguage.googleapis.com/v1beta/models/'.rawurlencode($model).':generateContent';
+            default:
+                return '';
+        }
+    }
+
+    private static function toBool($value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        $normalized = strtolower(trim((string) $value));
+        return in_array($normalized, ['1', 'true', 'yes', 'on'], true);
     }
 
     // =========================================================================
@@ -150,12 +291,15 @@ class AiEvaluationLib
 
         $queuedAt = api_get_utc_datetime();
 
+        $cfg = self::getConfig();
+
         $queueId = Database::insert($tbl, [
             'exe_id'       => $exeId,
             'question_id'  => $questionId,
             'student_id'   => $studentId,
             'status'       => 'pending',
-            'provider'     => self::getConfig()['provider'] ?? null,
+            'provider'     => $cfg['provider'] ?? null,
+            'model'        => $cfg['model'] ?? null,
             'requested_at' => $queuedAt,
             'retry_count'  => 0,
         ]);
@@ -174,7 +318,8 @@ class AiEvaluationLib
                 'ai_answer'     => null,
                 'status'        => 'pending',
                 'error_message' => null,
-                'provider'      => self::getConfig()['provider'] ?? null,
+                'provider'      => $cfg['provider'] ?? null,
+                'model'         => $cfg['model'] ?? null,
                 'retry_count'   => 0,
                 'start_date'    => $queuedAt,
                 'end_date'      => $queuedAt,
@@ -437,6 +582,7 @@ class AiEvaluationLib
                     'status'        => 'retry',
                     'error_message' => 'Empty response, retry #' . ($retryCount + 1),
                     'provider'      => $cfg['provider'] ?? null,
+                    'model'         => $cfg['model'] ?? null,
                     'retry_count'   => $retryCount + 1,
                     'start_date'    => $startDate,
                     'end_date'      => api_get_utc_datetime(),
@@ -478,6 +624,7 @@ class AiEvaluationLib
                 'status'        => $statusFinal,
                 'error_message' => $errorMsg,
                 'provider'      => $cfg['provider'] ?? null,
+                'model'         => $cfg['model'] ?? null,
                 'retry_count'   => $retryCount,
                 'start_date'    => $startDate,
                 'end_date'      => api_get_utc_datetime(),
@@ -601,6 +748,7 @@ class AiEvaluationLib
                     'status'        => 'retry',
                     'error_message' => $errorMessage,
                     'provider'      => $cfg['provider'] ?? null,
+                    'model'         => $cfg['model'] ?? null,
                     'retry_count'   => $retryCount + 1,
                     'start_date'    => $startDate,
                     'end_date'      => api_get_utc_datetime(),
@@ -631,6 +779,7 @@ class AiEvaluationLib
                     'status'        => 'error',
                     'error_message' => $errorMessage,
                     'provider'      => $cfg['provider'] ?? null,
+                    'model'         => $cfg['model'] ?? null,
                     'retry_count'   => $retryCount,
                     'start_date'    => $startDate,
                     'end_date'      => api_get_utc_datetime(),
@@ -757,6 +906,7 @@ class AiEvaluationLib
             'status'        => (string) ($payload['status'] ?? 'error'),
             'error_message' => $payload['error_message'] ?? null,
             'provider'      => $payload['provider'] ?? null,
+            'model'         => $payload['model'] ?? null,
             'retry_count'   => (int) ($payload['retry_count'] ?? 0),
             'start_date'    => $payload['start_date'] ?? null,
             'end_date'      => $payload['end_date'] ?? null,
@@ -852,8 +1002,15 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
     private static function callProvider(array $cfg, string $prompt): string
     {
-        $provider    = strtolower($cfg['provider'] ?? 'gemini');
-        $endpoint    = $cfg['endpoint'] ?? '';
+        $provider    = self::normalizeProvider((string) ($cfg['provider'] ?? 'gemini'));
+        $model       = trim((string) ($cfg['model'] ?? ''));
+        if ($model === '') {
+            $model = self::defaultModel($provider);
+        }
+        $endpoint    = trim((string) ($cfg['endpoint'] ?? ''));
+        if ($endpoint === '') {
+            $endpoint = self::defaultEndpoint($provider, $model);
+        }
         $apiKey      = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
         $temperature = $cfg['temperature'] ?? 0.2;
         $maxTokens   = (int) ($cfg['max_output_tokens'] ?? 512);
@@ -867,12 +1024,14 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
         switch ($provider) {
             case 'openai':
+            case 'deepseek':
+            case 'custom':
                 $headers = [
                     'Content-Type: application/json',
                     'Authorization: Bearer ' . $apiKey,
                 ];
                 $body = json_encode([
-                    'model'       => $cfg['model'] ?? 'gpt-4o-mini',
+                    'model'       => $model,
                     'temperature' => $temperature,
                     'max_tokens'  => $maxTokens,
                     'messages'    => [
@@ -889,7 +1048,7 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
                     'anthropic-version: 2023-06-01',
                 ];
                 $body = json_encode([
-                    'model'       => $cfg['model'] ?? 'claude-3-haiku-20240307',
+                    'model'       => $model,
                     'max_tokens'  => $maxTokens,
                     'temperature' => $temperature,
                     'messages'    => [['role' => 'user', 'content' => $prompt]],
@@ -960,8 +1119,11 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
             ];
         }
 
-        $provider = strtolower($cfg['provider'] ?? 'gemini');
-        $endpoint = $cfg['endpoint'] ?? '';
+        $provider = self::normalizeProvider((string) ($cfg['provider'] ?? 'gemini'));
+        $endpoint = trim((string) ($cfg['endpoint'] ?? ''));
+        if ($endpoint === '') {
+            $endpoint = self::defaultEndpoint($provider, trim((string) ($cfg['model'] ?? '')));
+        }
         $apiKey   = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
 
         if (!$endpoint || !$apiKey) {
