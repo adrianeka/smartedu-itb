@@ -549,7 +549,9 @@ class AiEvaluationLib
                 $retryA = mb_substr($aText, 0, 1000);
                 $prompt = "Return ONLY valid JSON (single line) with keys score, confidence, feedback. score range 0-$maxScore. Question: $retryQ Answer: $retryA";
             } else {
-                $prompt = self::buildPrompt($cfg, $qText, $aText, $maxScore, $expectedAnswer);
+                $promptType = self::getPromptType($qId);
+                $questionPromptTemplate = self::getQuestionPromptTemplate($qId);
+                $prompt = self::buildPrompt($cfg, $qText, $aText, $maxScore, $expectedAnswer, $promptType, $questionPromptTemplate);
             }
 
             $apiResult = self::callProvider($cfg, $prompt);
@@ -833,6 +835,47 @@ class AiEvaluationLib
         ]);
     }
 
+    public static function getPromptType(int $questionId): string
+    {
+        $extraFieldValue = new ExtraFieldValue('question');
+        $val = $extraFieldValue->get_values_by_handler_and_field_variable($questionId, 'ai_prompt_style');
+
+        $promptType = self::normalizePromptType((string) ($val['value'] ?? 'standard'));
+        $available = array_keys(self::getPromptTemplates());
+
+        return in_array($promptType, $available, true) || $promptType === 'custom' ? $promptType : 'standard';
+    }
+
+    public static function getQuestionPromptTemplate(int $questionId): string
+    {
+        $extraFieldValue = new ExtraFieldValue('question');
+        $val = $extraFieldValue->get_values_by_handler_and_field_variable($questionId, 'ai_prompt_template');
+
+        return trim((string) ($val['value'] ?? ''));
+    }
+
+    private static function normalizePromptType(string $promptType): string
+    {
+        $promptType = trim($promptType);
+        $normalized = strtolower($promptType);
+        $normalized = str_replace([' ', '-'], '_', $normalized);
+
+        $map = [
+            'prompt_standar_(seimbang_&_umum)' => 'standard',
+            'prompt_ketat_konsep_(abaikan_tata_bahasa_/_typo)' => 'concept_strict',
+            'prompt_ketat_konsep' => 'concept_strict',
+            'prompt_analitis_berjenjang_(partial_credit)' => 'partial_credit',
+            'prompt_analitis_berjenjang' => 'partial_credit',
+            'prompt_sangat_ketat_(strict_keyword_matching)' => 'strict_keyword',
+            'prompt_sangat_ketat' => 'strict_keyword',
+            'prompt_step_by_step_(tingkat_konsistensi_tertinggi)' => 'step_by_step',
+            'prompt_step_by_step' => 'step_by_step',
+            'custom_(gunakan_template_manual)' => 'custom',
+        ];
+
+        return $map[$normalized] ?? $normalized;
+    }
+
     // =========================================================================
     // PRIVATE HELPERS
     // =========================================================================
@@ -938,9 +981,11 @@ class AiEvaluationLib
         string $question,
         string $answer,
         float $maxScore,
-        string $expectedAnswer = ''
+        string $expectedAnswer = '',
+        string $promptType = 'standard',
+        string $questionPromptTemplate = ''
     ): string {
-        $defaultTpl = "Anda adalah evaluator esai akademik yang ketat dan objektif.
+                $defaultTpl = "Anda adalah evaluator esai akademik yang ketat dan objektif.
 
 SOAL:
 {question_text}
@@ -952,10 +997,10 @@ JAWABAN SISWA:
 {student_answer}
 
 LANGKAH EVALUASI:
-1. Ekstrak semua ide pokok dari Jawaban Ekspektasi.
-2. Periksa satu per satu apakah ide tersebut ada di Jawaban Siswa dengan logika dan makna yang BENAR.
-3. Jika siswa menyebut kata kunci tapi logikanya salah atau terbalik, JANGAN beri poin.
-4. Hitung persentase poin yang terpenuhi, lalu kalikan dengan {max_score}.
+1. Identifikasi ide pokok dari Jawaban Ekspektasi.
+2. Identifikasi ide pokok dari Jawaban Siswa.
+3. Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi. Perhatikan struktur makna dan logika kalimatnya, BUKAN hanya keberadaan kata kunci. Jika siswa merangkai kata kunci dengan logika yang salah atau terbalik, berikan penalti yang besar.
+4. Tentukan skor akhir (0-100) berdasarkan seberapa banyak informasi yang cocok dan logis.
 
 RUBRIK SKOR:
 - 100%: Semua ide pokok ada, logika benar, penjelasan lengkap.
@@ -966,11 +1011,9 @@ RUBRIK SKOR:
 
 OUTPUT wajib JSON dengan SEMUA field berikut (jangan ada yang dilewati):
 {
-  \"confidence\": <nilai 0.0-1.0, WAJIB diisi>,
-  \"score\": <angka 0-{max_score}>,
-  \"reasoning\": \"<ringkasan evaluasi: poin apa yang terpenuhi dan tidak>\",
-  \"feedback\": \"<komentar konstruktif untuk siswa>\",
-  \"missing_points\": [\"<poin ekspektasi yang tidak dijawab siswa>\"]
+    \"confidence\": <nilai 0.0-1.0, WAJIB diisi>,
+    \"score\": <angka 0-{max_score}>,
+    \"feedback\": \"<komentar konstruktif untuk siswa, serta alasan skor yang diberikan, dan saran perbaikan>\"
 }
 
 Aturan confidence:
@@ -981,7 +1024,14 @@ Aturan confidence:
 
 PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
-        $tpl  = $cfg['prompt_template'] ?? $defaultTpl;
+        $promptTemplates = self::getPromptTemplates();
+        if ($questionPromptTemplate !== '') {
+            $tpl = $questionPromptTemplate;
+        } elseif ($promptType === 'custom') {
+            $tpl = $questionPromptTemplate ?: ($cfg['prompt_template'] ?? $defaultTpl);
+        } else {
+            $tpl = $promptTemplates[$promptType] ?? $promptTemplates['standard'];
+        }
 
         // Support semua format placeholder
         $repl = [
@@ -998,6 +1048,137 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
         ];
 
         return strtr($tpl, $repl);
+    }
+
+    private static function getPromptTemplates(): array
+    {
+        return [
+                        'standard' => 'Anda adalah evaluator esai akademik yang ketat dan objektif.
+
+SOAL:
+{question_text}
+
+JAWABAN EKSPEKTASI (kunci jawaban):
+{expected_answer}
+
+JAWABAN SISWA:
+{student_answer}
+
+LANGKAH EVALUASI:
+1. Identifikasi ide pokok dari Jawaban Ekspektasi.
+2. Identifikasi ide pokok dari Jawaban Siswa.
+3. Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi. Perhatikan struktur makna dan logika kalimatnya, BUKAN hanya keberadaan kata kunci. Jika siswa merangkai kata kunci dengan logika yang salah atau terbalik, berikan penalti yang besar.
+4. Tentukan skor akhir (0-100) berdasarkan seberapa banyak informasi yang cocok dan logis.
+
+RUBRIK SKOR:
+- 100%: Semua ide pokok ada, logika benar, penjelasan lengkap.
+- 75%: Sebagian besar ide pokok ada dan logika benar, ada 1-2 poin minor yang kurang.
+- 50%: Hanya setengah ide pokok yang benar, atau ada kekeliruan logika signifikan.
+- 25%: Hanya sedikit poin relevan, banyak yang salah atau tidak ada.
+- 0%: Jawaban tidak relevan, kosong, atau logika sepenuhnya terbalik.
+
+OUTPUT wajib JSON dengan SEMUA field berikut (jangan ada yang dilewati):
+{
+    "confidence": <nilai 0.0-1.0, WAJIB diisi>,
+    "score": <angka 0-{max_score}>,
+    "feedback": "<komentar konstruktif untuk siswa, serta alasan skor yang diberikan, dan saran perbaikan>"
+}
+
+Aturan confidence:
+- 0.9-1.0: Jawaban SANGAT jelas benar atau SANGAT jelas salah
+- 0.6-0.8: Jawaban cukup jelas tapi ada ambiguitas minor
+- 0.3-0.5: Jawaban ambigu, bisa diinterpretasi dua cara
+- 0.0-0.2: Sangat tidak yakin, jawaban ekspektasi tidak jelas
+
+PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.',
+            'concept_strict' => 'Anda adalah sistem penilai esai akademik yang fokus murni pada kebenaran konsep faktual.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Fokus HANYA pada kebenaran fakta, logika, dan kata kunci yang ada di Jawaban Siswa dibandingkan Jawaban Ekspektasi. ABAIKAN kesalahan ejaan (typo), tata bahasa, atau struktur kalimat yang buruk. Jika inti maknanya benar dan mencakup poin ekspektasi, berikan nilai maksimal.
+
+Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat poin mana yang benar atau salah",
+  "confidence": decimal
+}',
+            'partial_credit' => 'Anda adalah sistem penilai esai akademik yang sangat analitis.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Pecah Jawaban Ekspektasi menjadi beberapa poin inti secara internal. Periksa berapa banyak poin inti tersebut yang berhasil dijawab oleh siswa. Berikan nilai secara proporsional (parsial). Jika siswa hanya menjawab separuh poin dengan benar, berikan nilai sekitar setengah dari skor maksimal.
+
+Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat poin apa yang berhasil dan gagal dijawab siswa",
+  "confidence": decimal
+}',
+            'strict_keyword' => 'Anda adalah asisten penilai ujian yang sangat ketat, kaku, dan deterministik.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Evaluasi Jawaban Siswa secara ketat berdasarkan informasi yang ADA di Jawaban Ekspektasi. Jika Jawaban Siswa melenceng, mengandung informasi yang salah, atau tidak memuat elemen kunci dari Jawaban Ekspektasi, berikan penalti skor yang besar. Jangan berasumsi.
+
+Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat kesalahan fatal atau kekurangan jawaban siswa",
+  "confidence": decimal
+}',
+            'step_by_step' => 'Anda adalah evaluator esai akademik tingkat lanjut.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi Evaluasi:
+1. Identifikasi ide pokok dari Jawaban Ekspektasi.
+2. Identifikasi ide pokok dari Jawaban Siswa.
+3. Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi.
+4. Tentukan skor akhir (0-{max_score}) berdasarkan seberapa banyak informasi yang cocok.
+
+Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "langkah-langkah evaluasi singkat Anda hingga mencapai skor ini",
+  "confidence": decimal
+}',
+        ];
     }
 
     private static function callProvider(array $cfg, string $prompt): string
