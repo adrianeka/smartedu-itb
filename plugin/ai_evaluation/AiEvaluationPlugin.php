@@ -32,6 +32,7 @@ class AiEvaluationPlugin extends Plugin
             'openai' => 'GPT (OpenAI)',
             'claude' => 'Claude (Anthropic)',
             'deepseek' => 'DeepSeek',
+            'ollama' => 'Ollama (Local)',
             'custom' => 'Custom (OpenAI-compatible)',
         ];
     }
@@ -71,6 +72,14 @@ class AiEvaluationPlugin extends Plugin
                 'timeout_seconds' => '60',
                 'verify_ssl' => 'true',
             ],
+            'ollama' => [
+                'model' => 'llama3:latest',
+                'endpoint' => 'http://localhost:11434/api/chat',
+                'temperature' => '0.2',
+                'max_output_tokens' => '512',
+                'timeout_seconds' => '120',
+                'verify_ssl' => 'false',
+            ],
             'custom' => [
                 'model' => 'gpt-4o-mini',
                 'endpoint' => '',
@@ -107,7 +116,7 @@ class AiEvaluationPlugin extends Plugin
 
     private function getModelOptions(): array
     {
-        return [
+        $options = [
             'gemini' => [
                 'gemini-2.5-flash' => 'Gemini 2.5 Flash',
                 'gemini-2.5-pro' => 'Gemini 2.5 Pro',
@@ -129,10 +138,118 @@ class AiEvaluationPlugin extends Plugin
                 'deepseek-chat' => 'DeepSeek Chat',
                 'deepseek-coder' => 'DeepSeek Coder',
             ],
+            'ollama' => [
+                'llama3:latest' => 'Llama 3 Latest',
+            ],
             'custom' => [
                 'gpt-4o-mini' => 'Custom Model',
             ],
         ];
+
+        $options['ollama'] = $this->getOllamaModelOptions();
+
+        return $options;
+    }
+
+    private function getOllamaModelOptions(): array
+    {
+        $fallback = [
+            'mistral:latest' => 'Mistral Latest',
+            'qwen2.5:7b' => 'Qwen 2.5 7B',
+            'llama3:latest' => 'Llama 3 Latest',
+            'llava:latest' => 'LLaVA Latest',
+            'gemma3:1b' => 'Gemma 3 1B',
+            'llama3:8b' => 'Llama 3 8B',
+        ];
+
+        $runningModels = $this->fetchOllamaModels('http://localhost:11434/api/ps');
+        $installedModels = $this->fetchOllamaModels('http://localhost:11434/api/tags');
+        $models = array_values(array_unique(array_merge($runningModels, $installedModels)));
+
+        if (empty($models)) {
+            return $fallback;
+        }
+
+        $options = [];
+        foreach ($models as $model) {
+            $label = $this->formatOllamaModelLabel($model);
+            if (in_array($model, $runningModels, true)) {
+                $label .= ' (running)';
+            }
+            $options[$model] = $label;
+        }
+
+        return $options;
+    }
+
+    private function fetchOllamaModels(string $url): array
+    {
+        $json = $this->fetchJson($url);
+        if (!is_array($json) || empty($json['models']) || !is_array($json['models'])) {
+            return [];
+        }
+
+        $models = [];
+        foreach ($json['models'] as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+
+            $name = trim((string) ($item['name'] ?? $item['model'] ?? ''));
+            if ($name !== '') {
+                $models[] = $name;
+            }
+        }
+
+        return $models;
+    }
+
+    private function fetchJson(string $url): ?array
+    {
+        $body = null;
+
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 1,
+                CURLOPT_TIMEOUT => 2,
+            ]);
+            $response = curl_exec($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+
+            if ($response !== false && $status >= 200 && $status < 300) {
+                $body = $response;
+            }
+        } elseif (ini_get('allow_url_fopen')) {
+            $context = stream_context_create([
+                'http' => [
+                    'timeout' => 2,
+                ],
+            ]);
+            $response = @file_get_contents($url, false, $context);
+            if ($response !== false) {
+                $body = $response;
+            }
+        }
+
+        if ($body === null || trim($body) === '') {
+            return null;
+        }
+
+        $decoded = json_decode($body, true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private function formatOllamaModelLabel(string $model): string
+    {
+        $label = str_replace([':', '-', '_'], ' ', $model);
+        $label = preg_replace('/\s+/', ' ', $label);
+        $label = trim((string) $label);
+
+        return $label !== '' ? ucwords($label) : $model;
     }
 
     private function getDefaultSettingsValues(): array
@@ -287,29 +404,36 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    function ensureModelDatalist(modelField) {
+        var listId = 'ai-evaluation-model-options';
+        var dataList = document.getElementById(listId);
+        if (!dataList) {
+            dataList = document.createElement('datalist');
+            dataList.id = listId;
+            modelField.parentNode.appendChild(dataList);
+        }
+
+        modelField.setAttribute('list', listId);
+        return dataList;
+    }
+
     function updateModelOptions(provider) {
-        var modelSelect = getField('model');
-        if (!modelSelect || !modelOptions[provider]) {
+        var modelField = getField('model');
+        if (!modelField || !modelOptions[provider]) {
             return;
         }
 
         var opts = modelOptions[provider];
-        var currentValue = modelSelect.value;
-        modelSelect.innerHTML = '';
+        var dataList = ensureModelDatalist(modelField);
+        dataList.innerHTML = '';
 
         for (var modelKey in opts) {
             if (opts.hasOwnProperty(modelKey)) {
                 var option = document.createElement('option');
                 option.value = modelKey;
-                option.textContent = opts[modelKey];
-                modelSelect.appendChild(option);
+                option.label = opts[modelKey];
+                dataList.appendChild(option);
             }
-        }
-
-        if (currentValue && opts[currentValue]) {
-            modelSelect.value = currentValue;
-        } else {
-            modelSelect.value = Object.keys(opts)[0];
         }
     }
 
@@ -411,11 +535,11 @@ HTML;
 
     public function install(): void
     {
-        require_once __DIR__.'/install.php';
+        require_once __DIR__ . '/install.php';
     }
 
     public function uninstall(): void
     {
-        require_once __DIR__.'/uninstall.php';
+        require_once __DIR__ . '/uninstall.php';
     }
 }

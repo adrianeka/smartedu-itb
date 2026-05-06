@@ -223,6 +223,8 @@ class AiEvaluationLib
                 return 'claude-3-5-haiku-latest';
             case 'deepseek':
                 return 'deepseek-chat';
+            case 'ollama':
+                return 'llama3:latest';
             case 'gemini':
                 return 'gemini-2.5-flash';
             default:
@@ -241,8 +243,10 @@ class AiEvaluationLib
                 return 'https://api.anthropic.com/v1/messages';
             case 'deepseek':
                 return 'https://api.deepseek.com/chat/completions';
+            case 'ollama':
+                return 'http://localhost:11434/api/chat';
             case 'gemini':
-                return 'https://generativelanguage.googleapis.com/v1beta/models/'.rawurlencode($model).':generateContent';
+                return 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($model) . ':generateContent';
             default:
                 return '';
         }
@@ -547,14 +551,18 @@ class AiEvaluationLib
             if ($retryCount > 0) {
                 $retryQ = mb_substr($qText, 0, 600);
                 $retryA = mb_substr($aText, 0, 1000);
-                $prompt = "Return ONLY valid JSON (single line) with keys score, confidence, feedback. score range 0-$maxScore. Question: $retryQ Answer: $retryA";
+                $prompt = "Return ONLY valid JSON (single line) with keys score, confidence, feedback. "
+                    . "The score field MUST be the final mark on the question scale 0-$maxScore. "
+                    . "Do not return a percentage unless the maximum score is 100. "
+                    . "If your internal grade is a percentage, convert it first: score = percentage / 100 * $maxScore. "
+                    . "Question: $retryQ Answer: $retryA";
             } else {
                 $promptType = self::getPromptType($qId);
                 $questionPromptTemplate = self::getQuestionPromptTemplate($qId);
                 $prompt = self::buildPrompt($cfg, $qText, $aText, $maxScore, $expectedAnswer, $promptType, $questionPromptTemplate);
             }
 
-            $apiResult = self::callProvider($cfg, $prompt);
+            $apiResult = self::callProvider($cfg, $prompt, $maxScore);
             $parsed    = self::parseAiResult($apiResult, $maxScore);
 
             // Retry jika response kosong / malformed: tetap pending dengan jeda.
@@ -652,29 +660,30 @@ class AiEvaluationLib
                     // Confidence tinggi > 80% -> langsung simpan + auto validate
                     $teacherComment = '<p>[Dinilai AI - Confidence Tinggi]</p>'
                         . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
-                    Database::update($attemptTable,
+                    Database::update(
+                        $attemptTable,
                         ['teacher_comment' => $teacherComment, 'marks' => $parsed['score']],
                         ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
                     );
                     $autoValidate = true;
-
                 } elseif ($confidence >= 0.6) {
                     // Confidence sedang 60-80% -> simpan + ragu-ragu + auto validate
                     $confPct = round($confidence * 100);
                     $teacherComment = '<p>[Dinilai AI - Perlu Verifikasi (Confidence: ' . $confPct . '%)]</p>'
                         . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
-                    Database::update($attemptTable,
+                    Database::update(
+                        $attemptTable,
                         ['teacher_comment' => $teacherComment, 'marks' => $parsed['score']],
                         ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
                     );
                     $autoValidate = true;
-
                 } else {
                     // Confidence rendah < 60% -> flag, jangan auto validate
                     $confPct = round($confidence * 100);
                     $teacherComment = '<p>[Dinilai AI - Perlu Review Manual (Confidence: ' . $confPct . '%)]</p>'
                         . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
-                    Database::update($attemptTable,
+                    Database::update(
+                        $attemptTable,
                         ['teacher_comment' => $teacherComment],
                         ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
                     );
@@ -687,7 +696,22 @@ class AiEvaluationLib
                     $totalRes   = Database::query("SELECT SUM(marks) as total FROM $attemptTable WHERE exe_id = $exeId");
                     $totalRow   = Database::fetch_array($totalRes, 'ASSOC');
                     $totalScore = (float) ($totalRow['total'] ?? 0);
-                    Database::query("UPDATE $trackTable SET exe_result = $totalScore WHERE exe_id = $exeId");
+
+                    $questionTable = Database::get_course_table(TABLE_QUIZ_QUESTION);
+                    $maxRes = Database::query(
+                        "SELECT SUM(q.ponderation) AS total
+                         FROM $attemptTable a
+                         INNER JOIN $questionTable q ON q.iid = a.question_id
+                         WHERE a.exe_id = $exeId"
+                    );
+                    $maxRow = Database::fetch_array($maxRes, 'ASSOC');
+                    $totalMaxScore = (float) ($maxRow['total'] ?? 0);
+
+                    if ($totalMaxScore > 0) {
+                        Database::query("UPDATE $trackTable SET exe_result = $totalScore, exe_weighting = $totalMaxScore WHERE exe_id = $exeId");
+                    } else {
+                        Database::query("UPDATE $trackTable SET exe_result = $totalScore WHERE exe_id = $exeId");
+                    }
 
                     // Insert recording per soal agar $revised = 1 di exercise_result.class.php
                     // Chamilo cek: SELECT dari track_e_attempt_recording WHERE author != '' AND exe_id = X
@@ -1047,7 +1071,16 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
             '{max_score}'         => $maxScore,
         ];
 
-        return strtr($tpl, $repl);
+        $resolvedPrompt = strtr($tpl, $repl);
+
+        $resolvedPrompt .= "\n\nATURAN SKALA NILAI WAJIB:\n"
+            . "- Field score HARUS berupa nilai akhir pada skala soal 0-{$maxScore}.\n"
+            . "- JANGAN mengembalikan skor persen 0-100 kecuali max_score soal memang 100.\n"
+            . "- Jika penilaian internal memakai persen, konversi dulu: score = (persentase / 100) * {$maxScore}.\n"
+            . "- Contoh: jika max_score 10 dan kualitas jawaban 85%, score harus 8.5, bukan 85.\n"
+            . "- Contoh: jika max_score 5 dan kualitas jawaban 85%, score harus 4.25, bukan 85 atau 8.5.";
+
+        return $resolvedPrompt;
     }
 
     private static function getPromptTemplates(): array
@@ -1181,36 +1214,112 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
         ];
     }
 
-    private static function callProvider(array $cfg, string $prompt): string
+    private static function jsonOnlyPrompt(string $prompt, float $maxScore): string
     {
-        $provider    = self::normalizeProvider((string) ($cfg['provider'] ?? 'gemini'));
-        $model       = trim((string) ($cfg['model'] ?? ''));
+        return "Return ONLY compact JSON {\"score\": <number 0-$maxScore>, \"feedback\": \"text\", \"confidence\": <decimal 0-1>}. "
+            . "The score must already be converted to the question maximum score, not a percentage unless the maximum score is 100.\n\n"
+            . $prompt;
+    }
+
+    private static function extractProviderText(array $json): ?string
+    {
+        // Gemini
+        if (isset($json['candidates']) && is_array($json['candidates'])) {
+            $partsText = [];
+            foreach ($json['candidates'] as $candidate) {
+                if (empty($candidate['content']['parts']) || !is_array($candidate['content']['parts'])) {
+                    continue;
+                }
+                foreach ($candidate['content']['parts'] as $part) {
+                    if (isset($part['text']) && is_string($part['text'])) {
+                        $partsText[] = $part['text'];
+                    }
+                }
+            }
+            if (!empty($partsText)) {
+                return implode("\n", $partsText);
+            }
+        }
+
+        // OpenAI / DeepSeek style
+        if (isset($json['choices'][0]['message']['content'])) {
+            $content = $json['choices'][0]['message']['content'];
+            if (is_string($content)) {
+                return $content;
+            }
+            if (is_array($content)) {
+                $partsText = [];
+                foreach ($content as $part) {
+                    if (isset($part['text']) && is_string($part['text'])) {
+                        $partsText[] = $part['text'];
+                    }
+                }
+                if (!empty($partsText)) {
+                    return implode("\n", $partsText);
+                }
+            }
+        }
+
+        if (isset($json['choices'][0]['text']) && is_string($json['choices'][0]['text'])) {
+            return $json['choices'][0]['text'];
+        }
+
+        // Claude style
+        if (isset($json['content']) && is_array($json['content'])) {
+            $partsText = [];
+            foreach ($json['content'] as $part) {
+                if (isset($part['text']) && is_string($part['text'])) {
+                    $partsText[] = $part['text'];
+                }
+            }
+            if (!empty($partsText)) {
+                return implode("\n", $partsText);
+            }
+        }
+
+        return null;
+    }
+
+    private static function callProvider(array $cfg, string $prompt, float $maxScore): string
+    {
+        $provider = self::normalizeProvider((string) ($cfg['provider'] ?? 'gemini'));
+        $model = trim((string) ($cfg['model'] ?? ''));
         if ($model === '') {
             $model = self::defaultModel($provider);
         }
-        $endpoint    = trim((string) ($cfg['endpoint'] ?? ''));
+
+        $endpoint = trim((string) ($cfg['endpoint'] ?? ''));
         if ($endpoint === '') {
             $endpoint = self::defaultEndpoint($provider, $model);
         }
-        $apiKey      = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
-        $temperature = $cfg['temperature'] ?? 0.2;
-        $maxTokens   = (int) ($cfg['max_output_tokens'] ?? 512);
 
-        if (!$endpoint || !$apiKey) {
-            throw new Exception('AI endpoint or API key not configured');
+        $apiKey = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
+        $temperature = $cfg['temperature'] ?? 0.2;
+        $maxTokens = (int) ($cfg['max_output_tokens'] ?? 512);
+
+        if (!$endpoint) {
+            throw new Exception('AI endpoint not configured');
         }
 
+        // Sama seperti Gemini: semua provider dipaksa JSON-only
+        $prompt = self::jsonOnlyPrompt($prompt, $maxScore);
+
         $headers = [];
-        $body    = '';
+        $body = '';
 
         switch ($provider) {
             case 'openai':
             case 'deepseek':
             case 'custom':
+                if (!$apiKey) {
+                    throw new Exception('AI API key not configured');
+                }
+
                 $headers = [
                     'Content-Type: application/json',
                     'Authorization: Bearer ' . $apiKey,
                 ];
+
                 $body = json_encode([
                     'model'       => $model,
                     'temperature' => $temperature,
@@ -1219,45 +1328,74 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
                         ['role' => 'system', 'content' => 'You are an academic essay evaluator. Respond in JSON only.'],
                         ['role' => 'user',   'content' => $prompt],
                     ],
-                ]);
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 break;
 
             case 'claude':
+                if (!$apiKey) {
+                    throw new Exception('AI API key not configured');
+                }
+
                 $headers = [
                     'Content-Type: application/json',
                     'x-api-key: ' . $apiKey,
                     'anthropic-version: 2023-06-01',
                 ];
+
                 $body = json_encode([
                     'model'       => $model,
                     'max_tokens'  => $maxTokens,
                     'temperature' => $temperature,
-                    'messages'    => [['role' => 'user', 'content' => $prompt]],
-                ]);
+                    'messages'    => [
+                        ['role' => 'user', 'content' => $prompt],
+                    ],
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                break;
+
+            case 'ollama':
+                $headers = ['Content-Type: application/json'];
+
+                $body = json_encode([
+                    'model'       => $model,
+                    'temperature' => $temperature,
+                    'messages'    => [
+                        ['role' => 'system', 'content' => 'You are an academic essay evaluator. Respond in JSON only.'],
+                        ['role' => 'user',   'content' => $prompt],
+                    ],
+                    'stream'      => false,
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 break;
 
             case 'gemini':
             default:
+                if (!$apiKey) {
+                    throw new Exception('AI API key not configured');
+                }
+
                 $headers = ['Content-Type: application/json'];
                 $maxTokens = max(512, $maxTokens);
+
                 $thinkingBudget = isset($cfg['thinking_budget'])
                     ? max(0, (int) $cfg['thinking_budget'])
                     : 0;
+
                 if (false === strpos($endpoint, 'key=')) {
                     $endpoint .= (strpos($endpoint, '?') === false ? '?' : '&') . 'key=' . $apiKey;
                 }
-                $prompt = "Return ONLY compact JSON {\"score\": <number>, \"feedback\": \"text\", \"confidence\": <decimal>}. No explanation outside JSON.\n\n" . $prompt;
-                $body   = json_encode([
-                    'contents'         => [['role' => 'user', 'parts' => [['text' => $prompt]]]],
+
+                $body = json_encode([
+                    'contents' => [
+                        ['role' => 'user', 'parts' => [['text' => $prompt]]],
+                    ],
                     'generationConfig' => [
-                        'temperature'     => (float) $temperature,
-                        'maxOutputTokens' => (int) $maxTokens,
+                        'temperature'      => (float) $temperature,
+                        'maxOutputTokens'  => (int) $maxTokens,
                         'responseMimeType' => 'application/json',
                         'thinkingConfig'   => [
                             'thinkingBudget' => $thinkingBudget,
                         ],
                     ],
-                ]);
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 break;
         }
 
@@ -1351,82 +1489,75 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
 
     private static function parseAiResult(string $raw, float $maxScore): array
     {
-        $score    = null;
+        $score = null;
         $feedback = '';
-        $empty    = false;
-        $json     = json_decode($raw, true);
+        $empty = false;
         $confidence = null;
 
-        if (is_array($json)) {
-            // Handle Gemini nested response
-            if (isset($json['candidates']) && is_array($json['candidates'])) {
-                $partsText = [];
-                foreach ($json['candidates'] as $candidate) {
-                    if (empty($candidate['content']['parts']) || !is_array($candidate['content']['parts'])) {
-                        continue;
-                    }
-                    foreach ($candidate['content']['parts'] as $part) {
-                        if (isset($part['text']) && is_string($part['text'])) {
-                            $partsText[] = $part['text'];
-                        }
-                    }
-                }
+        $json = json_decode($raw, true);
 
-                if (!empty($partsText)) {
-                    $inner = implode("\n", $partsText);
-                    $parsed = self::decodeJsonFromText($inner);
-                    if (is_array($parsed)) {
-                        $json = $parsed;
-                    }
+        // 🔥 HANDLE OLLAMA FORMAT
+        if (is_array($json) && isset($json['message']['content'])) {
+            $inner = $json['message']['content'];
+
+            if (is_string($inner)) {
+                $decodedInner = json_decode($inner, true);
+
+                if (is_array($decodedInner)) {
+                    $json = $decodedInner; // replace jadi JSON asli
+                }
+            }
+        }
+
+        if (is_array($json)) {
+            $innerText = self::extractProviderText($json);
+            if ($innerText !== null) {
+                $parsed = self::decodeJsonFromText($innerText);
+                if (is_array($parsed)) {
+                    $json = $parsed;
                 }
             }
 
             if (isset($json['score'])) {
-                $score = max(0.0, min((float) $maxScore, (float) $json['score']));
+                $score = self::normalizeAiScore((float) $json['score'], $maxScore);
             }
-            // Support field feedback, reasoning, missing_points
+
             $feedbackParts = [];
             if (isset($json['reasoning'])) {
                 $feedbackParts[] = (string) $json['reasoning'];
             } elseif (isset($json['feedback'])) {
                 $feedbackParts[] = (string) $json['feedback'];
             }
-            // Gabungkan feedback + reasoning jika keduanya ada
+
             if (isset($json['feedback']) && isset($json['reasoning']) && $json['feedback'] !== $json['reasoning']) {
                 $feedbackParts = [(string) $json['feedback']];
             }
-            // Tambahkan missing_points ke feedback
+
             if (!empty($json['missing_points']) && is_array($json['missing_points'])) {
                 $missing = array_filter($json['missing_points']);
                 if (!empty($missing)) {
                     $feedbackParts[] = "Poin yang belum terjawab: " . implode("; ", $missing);
                 }
             }
-            // Tambahkan confidence ke feedback jika ada — TIDAK dimasukkan ke feedbackParts
-            // karena sudah ditampilkan terpisah via confidence_score di exercise_show
+
             if (isset($json['confidence'])) {
                 $confidence = (float) $json['confidence'];
             }
+
             if (!empty($feedbackParts)) {
                 $feedback = implode("\n", $feedbackParts);
             }
-
-            if (!isset($json['score']) && isset($json['candidates'])) {
-                $empty = true;
-            }
         }
 
-        // Fallback regex score
         if ($score === null) {
             if (preg_match('/["\']?score["\']?\s*[:=]\s*(-?\d+(?:\.\d+)?)/i', $raw, $m)) {
-                $score = max(0.0, min((float) $maxScore, (float) $m[1]));
+                $score = self::normalizeAiScore((float) $m[1], $maxScore);
             } else {
                 $score = 0.0;
                 $empty = true;
             }
         }
 
-        // Fallback regex confidence jika JSON terpotong
         if ($confidence === null) {
             if (preg_match('/"confidence"\s*:\s*([0-9.]+)/i', $raw, $m)) {
                 $confidence = max(0.0, min(1.0, (float) $m[1]));
@@ -1443,6 +1574,31 @@ Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan f
             'confidence' => $confidence,
             'empty'      => $empty,
         ];
+    }
+
+    private static function normalizeAiScore(float $rawScore, float $maxScore): float
+    {
+        $maxScore = (float) $maxScore;
+        if ($maxScore <= 0) {
+            return max(0.0, round($rawScore, 2));
+        }
+
+        $score = $rawScore;
+
+        if ($rawScore > $maxScore) {
+            if ($rawScore <= 10.0) {
+                // AI sometimes returns a 0-10 grade even when the question uses another scale.
+                $score = ($rawScore / 10.0) * $maxScore;
+            } elseif ($rawScore <= 100.0) {
+                // AI sometimes returns a percentage such as 85 for an 85% answer.
+                $score = ($rawScore / 100.0) * $maxScore;
+            }
+        } elseif ($maxScore >= 50.0 && $rawScore <= 10.0 && floor($rawScore) != $rawScore) {
+            // For 100-point questions, 8.5 is usually the model using a 0-10 scale.
+            $score = ($rawScore / 10.0) * $maxScore;
+        }
+
+        return round(max(0.0, min($maxScore, $score)), 2);
     }
 
     private static function decodeJsonFromText(string $text): ?array

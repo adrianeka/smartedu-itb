@@ -5,7 +5,7 @@ require_once __DIR__.'/AiEvaluationPlugin.php';
 
 $plugin_info = AiEvaluationPlugin::create()->get_info();
 $plugin_info['title']   = 'AI Essay Evaluation';
-$plugin_info['comment'] = 'Penilaian esai otomatis menggunakan AI (Gemini, OpenAI, Claude)';
+$plugin_info['comment'] = 'Penilaian esai otomatis menggunakan AI (Gemini, OpenAI, Claude, DeepSeek, Ollama)';
 
 // Inject JS untuk auto-select radio button berdasarkan nilai tersimpan di DB
 $enabledValue = api_get_plugin_setting('ai_evaluation', 'enabled');
