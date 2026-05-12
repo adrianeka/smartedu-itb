@@ -186,7 +186,8 @@ abstract class Question
                         $objQuestion->category = (int) $categoryInfo['category_id'];
                     }
 
-                    if (api_get_configuration_value('allow_mandatory_question_in_category') &&
+                    if (
+                        api_get_configuration_value('allow_mandatory_question_in_category') &&
                         isset($categoryInfo['mandatory'])
                     ) {
                         $objQuestion->mandatory = (int) $categoryInfo['mandatory'];
@@ -259,13 +260,13 @@ abstract class Question
         $showQuestionTitleHtml = api_get_configuration_value('save_titles_as_html');
         $title = '';
         if (api_get_configuration_value('show_question_id')) {
-            $title .= '<h4>#'.$this->course['code'].'-'.$this->iid.'</h4>';
+            $title .= '<h4>#' . $this->course['code'] . '-' . $this->iid . '</h4>';
         }
 
         $title .= $showQuestionTitleHtml ? '' : '<strong>';
         $checkIfShowNumberQuestion = $this->getShowHideConfiguration($exerciseId);
         if ($checkIfShowNumberQuestion != 1) {
-            $title .= $itemNumber.'. ';
+            $title .= $itemNumber . '. ';
         }
         $title .= $this->selectTitle();
 
@@ -304,11 +305,12 @@ abstract class Question
                 FROM
                     $tblQuiz as q
                 INNER JOIN  $tblQuizRelQuestion AS qrq ON qrq.exercice_id = q.iid
-                WHERE qrq.question_id = ".$this->iid."
-                AND qrq.exercice_id = ".$exerciseId;
+                WHERE qrq.question_id = " . $this->iid . "
+                AND qrq.exercice_id = " . $exerciseId;
             $res = Database::query($sql);
             $result = Database::store_result($res);
-            if (is_array($result) &&
+            if (
+                is_array($result) &&
                 isset($result[0]) &&
                 isset($result[0]['hide_num'])
             ) {
@@ -405,9 +407,9 @@ abstract class Question
             if ($sessionId) {
                 $cidReq .= '&id_session=' . $sessionId;
             }
-            
+
             // Use the hotspot image server for better compatibility
-            return api_get_path(WEB_CODE_PATH).'exercise/hotspot_image.php?'.$cidReq.'&question_id='.$this->iid;
+            return api_get_path(WEB_CODE_PATH) . 'exercise/hotspot_image.php?' . $cidReq . '&question_id=' . $this->iid;
         }
 
         return '';
@@ -599,14 +601,14 @@ abstract class Question
                         WHERE
                             category_id = $category_id
                             AND question_id = $question_id
-                            AND c_id=".api_get_course_int_id();
+                            AND c_id=" . api_get_course_int_id();
                 $res = Database::query($sql);
                 $row = Database::fetch_array($res);
                 if ($row['nb'] > 0) {
                     // DO nothing
                 } else {
                     $sql = "INSERT INTO $table (c_id, question_id, category_id)
-                            VALUES (".api_get_course_int_id().", $question_id, $category_id)";
+                            VALUES (" . api_get_course_int_id() . ", $question_id, $category_id)";
                     Database::query($sql);
                 }
             }
@@ -742,12 +744,13 @@ abstract class Question
         // if we really change the type
         if ($type != $this->type) {
             // if we don't change from "unique answer" to "multiple answers" (or conversely)
-            if (!in_array($this->type, [UNIQUE_ANSWER, MULTIPLE_ANSWER]) ||
+            if (
+                !in_array($this->type, [UNIQUE_ANSWER, MULTIPLE_ANSWER]) ||
                 !in_array($type, [UNIQUE_ANSWER, MULTIPLE_ANSWER])
             ) {
                 // removes old answers
                 $sql = "DELETE FROM $table
-                        WHERE question_id = ".intval($this->iid);
+                        WHERE question_id = " . intval($this->iid);
                 Database::query($sql);
             }
 
@@ -771,7 +774,7 @@ abstract class Question
             api_not_allowed();
         }
 
-        $pictureAbsolutePath = api_get_path(SYS_COURSE_PATH).$courseInfo['directory'].'/document/images/';
+        $pictureAbsolutePath = api_get_path(SYS_COURSE_PATH) . $courseInfo['directory'] . '/document/images/';
         $picturePath = basename($pictureAbsolutePath);
 
         if (!is_dir($picturePath)) {
@@ -782,7 +785,7 @@ abstract class Question
                 0,
                 0,
                 dirname($pictureAbsolutePath),
-                '/'.$picturePath,
+                '/' . $picturePath,
                 $picturePath,
                 '',
                 false,
@@ -810,19 +813,19 @@ abstract class Question
         if ($this->iid) {
             $pictureFilename = self::generatePictureName();
             $img = new Image($picture);
-            $img->send_image($picturePath.'/'.$pictureFilename, -1, 'jpg');
+            $img->send_image($picturePath . '/' . $pictureFilename, -1, 'jpg');
             $document_id = add_document(
                 $this->course,
-                '/images/'.$pictureFilename,
+                '/images/' . $pictureFilename,
                 'file',
-                filesize($picturePath.'/'.$pictureFilename),
+                filesize($picturePath . '/' . $pictureFilename),
                 $pictureFilename
             );
 
             if ($document_id) {
                 $this->picture = $document_id;
 
-                if (!file_exists($picturePath.'/'.$pictureFilename)) {
+                if (!file_exists($picturePath . '/' . $pictureFilename)) {
                     return false;
                 }
 
@@ -857,7 +860,7 @@ abstract class Question
         // image name is quiz-xxx.jpg in folder images/
         $utcTime = time();
 
-        return $prefix.$utcTime.'.'.$extension;
+        return $prefix . $utcTime . '.' . $extension;
     }
 
     /**
@@ -876,7 +879,7 @@ abstract class Question
             $picture = $this->picture;
             $this->picture = '';
 
-            return @unlink($picturePath.'/'.$picture) ? true : false;
+            return @unlink($picturePath . '/' . $picture) ? true : false;
         }
 
         return false;
@@ -915,11 +918,11 @@ abstract class Question
         $sourcePictureName = $this->getPictureFilename($course_id);
         $picture = $this->generatePictureName();
         $result = false;
-        if (file_exists($source_path.'/'.$sourcePictureName)) {
+        if (file_exists($source_path . '/' . $sourcePictureName)) {
             // for backward compatibility
             $result = copy(
-                $source_path.'/'.$sourcePictureName,
-                $destination_path.'/'.$picture
+                $source_path . '/' . $sourcePictureName,
+                $destination_path . '/' . $picture
             );
         } else {
             $imageInfo = DocumentManager::get_document_data_by_id(
@@ -929,7 +932,7 @@ abstract class Question
             if (file_exists($imageInfo['absolute_path'])) {
                 $result = @copy(
                     $imageInfo['absolute_path'],
-                    $destination_path.'/'.$picture
+                    $destination_path . '/' . $picture
                 );
             }
         }
@@ -941,15 +944,15 @@ abstract class Question
 
         $table = Database::get_course_table(TABLE_QUIZ_QUESTION);
         $sql = "UPDATE $table SET
-                picture = '".Database::escape_string($picture)."'
-                WHERE iid = ".intval($questionId);
+                picture = '" . Database::escape_string($picture) . "'
+                WHERE iid = " . intval($questionId);
         Database::query($sql);
 
         $documentId = add_document(
             $courseInfo,
-            '/images/'.$picture,
+            '/images/' . $picture,
             'file',
-            filesize($destination_path.'/'.$picture),
+            filesize($destination_path . '/' . $picture),
             $picture
         );
 
@@ -983,7 +986,7 @@ abstract class Question
         $Extension = $pictureName[sizeof($pictureName) - 1];
 
         // saves the picture into a temporary file
-        @move_uploaded_file($picture, $picturePath.'/tmp.'.$Extension);
+        @move_uploaded_file($picture, $picturePath . '/tmp.' . $Extension);
     }
 
     /**
@@ -1081,7 +1084,7 @@ abstract class Question
                     $TBL_EXERCISE_QUESTION as test_question
                     WHERE
                         question.iid = test_question.question_id AND
-                        test_question.exercice_id = ".$exerciseId." AND
+                        test_question.exercice_id = " . $exerciseId . " AND
                         test_question.c_id = $c_id ";
             $result = Database::query($sql);
             $current_position = Database::result($result, 0, 0);
@@ -1197,7 +1200,8 @@ abstract class Question
         $rmQs = false
     ) {
         // update search engine and its values table if enabled
-        if (!empty($exerciseId) && api_get_setting('search_enabled') == 'true' &&
+        if (
+            !empty($exerciseId) && api_get_setting('search_enabled') == 'true' &&
             extension_loaded('xapian')
         ) {
             $course_id = api_get_course_id();
@@ -1235,10 +1239,12 @@ abstract class Question
                             'not_allowed_classes',
                             $se_doc_data
                         );
-                        if (isset($se_doc_data[SE_DATA]['type']) &&
+                        if (
+                            isset($se_doc_data[SE_DATA]['type']) &&
                             $se_doc_data[SE_DATA]['type'] == SE_DOCTYPE_EXERCISE_QUESTION
                         ) {
-                            if (isset($se_doc_data[SE_DATA]['exercise_ids']) &&
+                            if (
+                                isset($se_doc_data[SE_DATA]['exercise_ids']) &&
                                 is_array($se_doc_data[SE_DATA]['exercise_ids'])
                             ) {
                                 foreach ($se_doc_data[SE_DATA]['exercise_ids'] as $old_value) {
@@ -1410,7 +1416,7 @@ abstract class Question
                             WHERE
                                 c_id = $courseId AND
                                 exercice_id = $exerciseId AND
-                                question_order > ".$row['question_order'];
+                                question_order > " . $row['question_order'];
                     Database::query($sql);
                 }
             }
@@ -1476,9 +1482,9 @@ abstract class Question
                         $sql = "UPDATE $TBL_EXERCISE_QUESTION
                                 SET question_order = question_order-1
                                 WHERE
-                                    exercice_id = ".intval($row['exercice_id'])." AND
-                                    question_order > ".$row['question_order']
-                                    .$courseFilter;
+                                    exercice_id = " . intval($row['exercice_id']) . " AND
+                                    question_order > " . $row['question_order']
+                            . $courseFilter;
                         Database::query($sql);
                     }
                 }
@@ -1490,11 +1496,11 @@ abstract class Question
             Database::query($sql);
 
             $sql = "DELETE FROM $TBL_QUESTIONS
-                    WHERE iid = ".$id;
+                    WHERE iid = " . $id;
             Database::query($sql);
 
             $sql = "DELETE FROM $TBL_REPONSES
-                    WHERE question_id = ".$id;
+                    WHERE question_id = " . $id;
             Database::query($sql);
 
             // remove the category of this question in the question_rel_category table
@@ -1698,7 +1704,7 @@ abstract class Question
                 if (class_exists($className)) {
                     return new $className();
                 } else {
-                    echo 'Can\'t instanciate class '.$className.' of type '.$type;
+                    echo 'Can\'t instanciate class ' . $className . ' of type ' . $type;
                 }
             }
         }
@@ -1721,23 +1727,23 @@ abstract class Question
 
         $zoomOptions = api_get_configuration_value('quiz_image_zoom');
         if (isset($zoomOptions['options'])) {
-            $finderFolder = api_get_path(WEB_PATH).'vendor/studio-42/elfinder/';
+            $finderFolder = api_get_path(WEB_PATH) . 'vendor/studio-42/elfinder/';
             echo '<!-- elFinder CSS (REQUIRED) -->';
-            echo '<link rel="stylesheet" type="text/css" media="screen" href="'.$finderFolder.'css/elfinder.full.css">';
-            echo '<link rel="stylesheet" type="text/css" media="screen" href="'.$finderFolder.'css/theme.css">';
+            echo '<link rel="stylesheet" type="text/css" media="screen" href="' . $finderFolder . 'css/elfinder.full.css">';
+            echo '<link rel="stylesheet" type="text/css" media="screen" href="' . $finderFolder . 'css/theme.css">';
 
             echo '<!-- elFinder JS (REQUIRED) -->';
-            echo '<script type="text/javascript" src="'.$finderFolder.'js/elfinder.full.js"></script>';
+            echo '<script type="text/javascript" src="' . $finderFolder . 'js/elfinder.full.js"></script>';
 
             echo '<!-- elFinder translation (OPTIONAL) -->';
             $language = 'en';
             $platformLanguage = api_get_interface_language();
             $iso = api_get_language_isocode($platformLanguage);
             $filePart = "vendor/studio-42/elfinder/js/i18n/elfinder.$iso.js";
-            $file = api_get_path(SYS_PATH).$filePart;
+            $file = api_get_path(SYS_PATH) . $filePart;
             $includeFile = '';
             if (file_exists($file)) {
-                $includeFile = '<script type="text/javascript" src="'.api_get_path(WEB_PATH).$filePart.'"></script>';
+                $includeFile = '<script type="text/javascript" src="' . api_get_path(WEB_PATH) . $filePart . '"></script>';
                 $language = $iso;
             }
             echo $includeFile;
@@ -1754,7 +1760,7 @@ abstract class Question
 
                 $("input[name=\'imageZoom\']").on("click", function(){
                     var elf = $("#elfinder").elfinder({
-                        url : "'.api_get_path(WEB_LIBRARY_PATH).'elfinder/connectorAction.php?'.api_get_cidreq().'",
+                        url : "' . api_get_path(WEB_LIBRARY_PATH) . 'elfinder/connectorAction.php?' . api_get_cidreq() . '",
                         getFileCallback: function(file) {
                             var filePath = file; //file contains the relative url.
                             var imgPath = "<img src = \'"+filePath+"\'/>";
@@ -1763,7 +1769,7 @@ abstract class Question
                         },
                         startPathHash: "l2_Lw", // Sets the course driver as default
                         resizable: false,
-                        lang: "'.$language.'"
+                        lang: "' . $language . '"
                     }).elfinder("instance");
                 });
             });
@@ -1808,7 +1814,7 @@ abstract class Question
         $form->addButtonAdvancedSettings('advanced_params');
 
         $displayAdvancedParamsOptions = api_get_configuration_value('quiz_question_edit_open_advanced_params_by_default') ? 'block' : 'none';
-        $form->addHtml('<div id="advanced_params_options" style="display:'.$displayAdvancedParamsOptions.'">');
+        $form->addHtml('<div id="advanced_params_options" style="display:' . $displayAdvancedParamsOptions . '">');
 
         if (isset($zoomOptions['options'])) {
             $form->addElement('text', 'imageZoom', get_lang('ImageURL'));
@@ -1841,7 +1847,8 @@ abstract class Question
                 TestCategory::getCategoriesIdAndName()
             );
 
-            if (EX_Q_SELECTION_CATEGORIES_ORDERED_QUESTIONS_RANDOM == $exercise->getQuestionSelectionType() &&
+            if (
+                EX_Q_SELECTION_CATEGORIES_ORDERED_QUESTIONS_RANDOM == $exercise->getQuestionSelectionType() &&
                 api_get_configuration_value('allow_mandatory_question_in_category')
             ) {
                 $form->addCheckBox(
@@ -1977,6 +1984,64 @@ abstract class Question
                 ]);
             }
 
+            // Auto-create/update prompt preset selector field used by the AI evaluation UI.
+            $promptStyleField = $extraField->get_handler_field_info_by_field_variable('ai_prompt_style');
+            if (!$promptStyleField) {
+                $promptStyleFieldId = $extraField->save([
+                    'field_type'        => ExtraField::FIELD_TYPE_SELECT,
+                    'variable'          => 'ai_prompt_style',
+                    'display_text'      => 'Preset Prompt AI',
+                    'default_value'     => 'rekomendasi',
+                    'field_order'       => 3,
+                    'visible_to_self'   => 1,
+                    'visible_to_others' => 0,
+                    'changeable'        => 1,
+                    'filter'            => 0,
+                ]);
+                $promptStyleField = $extraField->get($promptStyleFieldId);
+            }
+
+            if (!empty($promptStyleField['id'])) {
+                $option = new ExtraFieldOption('question');
+                $labels = [
+                    'rekomendasi' => 'Prompt Rekomendasi (Otomatis)',
+                    'standard' => 'Prompt Standar (Seimbang & Umum)',
+                    'concept_strict' => 'Prompt Ketat Konsep (Abaikan Tata Bahasa / Typo)',
+                    'partial_credit' => 'Prompt Analitis Berjenjang (Partial Credit)',
+                    'strict_keyword' => 'Prompt Sangat Ketat (Strict Keyword Matching)',
+                    'step_by_step' => 'Prompt Step-by-Step (Tingkat Konsistensi Tertinggi)',
+                    'custom' => 'Custom (Gunakan Template Manual)',
+                ];
+                foreach ($labels as $value => $label) {
+                    Database::query(
+                        "UPDATE extra_field_options SET option_value = '" . Database::escape_string($value) . "'
+                         WHERE field_id = " . (int) $promptStyleField['id'] . "
+                         AND display_text = '" . Database::escape_string($label) . "'"
+                    );
+                    $option->save_one_item([
+                        'field_id' => (int) $promptStyleField['id'],
+                        'option_value' => $value,
+                        'display_text' => $label,
+                    ], false, false);
+                }
+            }
+
+            // Auto-create manual prompt textarea field
+            $promptTemplateField = $extraField->get_handler_field_info_by_field_variable('ai_prompt_template');
+            if (!$promptTemplateField) {
+                $extraField->save([
+                    'field_type'        => ExtraField::FIELD_TYPE_TEXTAREA,
+                    'variable'          => 'ai_prompt_template',
+                    'display_text'      => 'Template Prompt AI (Opsional)',
+                    'default_value'     => 'rekomendasi',
+                    'field_order'       => 4,
+                    'visible_to_self'   => 1,
+                    'visible_to_others' => 0,
+                    'changeable'        => 1,
+                    'filter'            => 0,
+                ]);
+            }
+
             // Auto-create ai_auto_grade checkbox field
             $autoGradeField = $extraField->get_handler_field_info_by_field_variable('ai_auto_grade');
             if (!$autoGradeField) {
@@ -1985,7 +2050,7 @@ abstract class Question
                     'variable'          => 'ai_auto_grade',
                     'display_text'      => 'Otomatis Kirim Nilai AI ke Siswa',
                     'default_value'     => '0',
-                    'field_order'       => 3,
+                    'field_order'       => 6,
                     'visible_to_self'   => 1,
                     'visible_to_others' => 0,
                     'changeable'        => 1,
@@ -1993,15 +2058,17 @@ abstract class Question
                 ]);
             }
         }
-        
+
         // Exclude AI evaluation field for non-FREE_ANSWER questions OR jika plugin disabled
         $excludeFields = [];
         if ($this->type != FREE_ANSWER || !$aiEnabled) {
             $excludeFields[] = 'ai_eval';
             $excludeFields[] = 'expected_answer';
+            $excludeFields[] = 'ai_prompt_style';
+            $excludeFields[] = 'ai_prompt_template';
             $excludeFields[] = 'ai_auto_grade';
         }
-        
+
         $extraField->addElements($form, $this->iid, $excludeFields);
 
         // Sembunyikan AI fields jika plugin disabled atau bukan FREE_ANSWER
@@ -2010,9 +2077,17 @@ abstract class Question
             <style>
             /* Hide semua row yang mengandung AI eval fields */
             .form-group:has(input[name='extra_ai_eval[extra_ai_eval]']),
+            .form-group:has(input[name*='ai_eval']),
             .form-group:has(#extra_expected_answer),
+            .form-group:has([id*='prompt']),
+            .form-group:has([name*='prompt']),
+            .form-group:has(input[name*='ai_auto_grade']),
             tr:has(input[name='extra_ai_eval[extra_ai_eval]']),
-            tr:has(#extra_expected_answer) {
+            tr:has(input[name*='ai_eval']),
+            tr:has(#extra_expected_answer),
+            tr:has([id*='prompt']),
+            tr:has([name*='prompt']),
+            tr:has(input[name*='ai_auto_grade']) {
                 display: none !important;
             }
             </style>
@@ -2023,8 +2098,13 @@ abstract class Question
                     var selectors = [
                         'input[name=\"extra_ai_eval[extra_ai_eval]\"]',
                         'input[name=\"extra_ai_eval\"]',
+                        'input[name*=\"ai_eval\"]',
                         '#extra_expected_answer',
-                        'textarea[name*=\"expected_answer\"]'
+                        'textarea[name*=\"expected_answer\"]',
+                        '[id*=\"prompt\"]',
+                        '[name*=\"prompt\"]',
+                        'input[name=\"extra_ai_auto_grade[extra_ai_auto_grade]\"]',
+                        'input[name*=\"ai_auto_grade\"]'
                     ];
                     selectors.forEach(function(sel) {
                         var el = document.querySelector(sel);
@@ -2056,12 +2136,290 @@ abstract class Question
 
         // JS: toggle visibility expected_answer berdasarkan ai_eval checkbox
         if ($this->type == FREE_ANSWER && $aiEnabled) {
+            $promptTemplatesForJs = json_encode([
+                'rekomendasi' => 'Anda adalah evaluator esai akademik yang ketat dan objektif.
+
+SOAL:
+{question_text}
+
+JAWABAN EKSPEKTASI (kunci jawaban):
+{expected_answer}
+
+JAWABAN SISWA:
+{student_answer}
+
+LANGKAH EVALUASI:
+1. Identifikasi ide pokok dari Jawaban Ekspektasi.
+2. Identifikasi ide pokok dari Jawaban Siswa.
+3. Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi. Perhatikan struktur makna dan logika kalimatnya, BUKAN hanya keberadaan kata kunci. Jika siswa merangkai kata kunci dengan logika yang salah atau terbalik, berikan penalti yang besar.
+4. Tentukan skor akhir (0-100) berdasarkan seberapa banyak informasi yang cocok dan logis.
+
+RUBRIK SKOR:
+- 100%: Semua ide pokok ada, logika benar, penjelasan lengkap.
+- 75%: Sebagian besar ide pokok ada dan logika benar, ada 1-2 poin minor yang kurang.
+- 50%: Hanya setengah ide pokok yang benar, atau ada kekeliruan logika signifikan.
+- 25%: Hanya sedikit poin relevan, banyak yang salah atau tidak ada.
+- 0%: Jawaban tidak relevan, kosong, atau logika sepenuhnya terbalik.
+
+OUTPUT wajib JSON dengan SEMUA field berikut (jangan ada yang dilewati):
+{
+  "confidence": <nilai 0.0-1.0, WAJIB diisi>,
+    "score": <angka 0-{max_score}>,
+  "feedback": "<komentar konstruktif untuk siswa, serta alasan skor yang diberikan, dan saran perbaikan>"
+}
+
+Aturan confidence:
+- 0.9-1.0: Jawaban SANGAT jelas benar atau SANGAT jelas salah
+- 0.6-0.8: Jawaban cukup jelas tapi ada ambiguitas minor
+- 0.3-0.5: Jawaban ambigu, bisa diinterpretasi dua cara
+- 0.0-0.2: Sangat tidak yakin, jawaban ekspektasi tidak jelas
+
+PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.',
+                'standard' => 'Anda adalah sistem penilai esai akademik yang sangat objektif dan konsisten.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi: 
+Bandingkan Jawaban Siswa dengan Jawaban Ekspektasi. Evaluasi kesesuaian makna, akurasi, dan kelengkapan konsep. Jangan berikan nilai pada informasi yang tidak relevan.
+
+Nilai 0-100 dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat mengapa nilai tersebut diberikan",
+  "confidence": decimal
+}',
+                'concept_strict' => 'Anda adalah sistem penilai esai akademik yang fokus murni pada kebenaran konsep faktual.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Fokus HANYA pada kebenaran fakta, logika, dan kata kunci yang ada di Jawaban Siswa dibandingkan Jawaban Ekspektasi. ABAIKAN kesalahan ejaan (typo), tata bahasa, atau struktur kalimat yang buruk. Jika inti maknanya benar dan mencakup poin ekspektasi, berikan nilai maksimal.
+
+Nilai 0-100 dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat poin mana yang benar atau salah",
+  "confidence": decimal
+}',
+                'partial_credit' => 'Anda adalah sistem penilai esai akademik yang sangat analitis.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Pecah Jawaban Ekspektasi menjadi beberapa poin inti secara internal. Periksa berapa banyak poin inti tersebut yang berhasil dijawab oleh siswa. Berikan nilai secara proporsional (parsial). Jika siswa hanya menjawab separuh poin dengan benar, berikan nilai sekitar 50.
+
+Nilai 0-100 dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat poin apa yang berhasil dan gagal dijawab siswa",
+  "confidence": decimal
+}',
+                'strict_keyword' => 'Anda adalah asisten penilai ujian yang sangat ketat, kaku, dan deterministik.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Evaluasi Jawaban Siswa secara ketat berdasarkan informasi yang ADA di Jawaban Ekspektasi. Jika Jawaban Siswa melenceng, mengandung informasi yang salah, atau tidak memuat elemen kunci dari Jawaban Ekspektasi, berikan penalti skor yang besar. Jangan berasumsi.
+
+Nilai 0-100 dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat kesalahan fatal atau kekurangan jawaban siswa",
+  "confidence": decimal
+}',
+                'step_by_step' => 'Anda adalah evaluator esai akademik tingkat lanjut.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi Evaluasi:
+1. Identifikasi ide pokok dari Jawaban Ekspektasi.
+2. Identifikasi ide pokok dari Jawaban Siswa.
+3. Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi.
+4. Tentukan skor akhir (0-100) berdasarkan seberapa banyak informasi yang cocok.
+
+Nilai 0-100 dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "langkah-langkah evaluasi singkat Anda hingga mencapai skor ini",
+  "confidence": decimal
+}',
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
             $form->addHtml("
             <script>
             (function() {
+                var freeAnswerType = " . (int) FREE_ANSWER . ";
+                var initialQuestionType = " . (int) $this->type . ";
+                var promptTemplates = " . $promptTemplatesForJs . ";
+
+                function findQuestionType() {
+                    var typeEl = document.getElementById('question_type_hidden')
+                              || document.querySelector('[name=\"question_type_hidden\"]')
+                              || document.querySelector('[name=\"answerType\"]')
+                              || document.querySelector('[name=\"type\"]');
+
+                    if (!typeEl || !typeEl.value) {
+                        return initialQuestionType;
+                    }
+
+                    return parseInt(typeEl.value, 10) || initialQuestionType;
+                }
+
+                function findRow(el) {
+                    if (!el) return null;
+                    return el.closest('.form-group') || el.closest('tr') || (el.parentElement ? el.parentElement.parentElement : null);
+                }
+
+                function setRowVisible(el, visible) {
+                    var row = findRow(el);
+                    if (row) {
+                        row.style.display = visible ? '' : 'none';
+                    }
+                }
+
+                function toggleRowsByLabel(visible) {
+                    var labelPatterns = [
+                        'jawaban ekspektasi',
+                        'expected answer',
+                        'preset prompt ai',
+                        'template prompt ai',
+                        'prompt ai evaluation',
+                        'otomatis kirim nilai ai'
+                    ];
+
+                    document.querySelectorAll('label, .control-label, th').forEach(function(label) {
+                        var text = (label.textContent || '').toLowerCase().replace(/\\s+/g, ' ').trim();
+                        var matched = labelPatterns.some(function(pattern) {
+                            return text.indexOf(pattern) !== -1;
+                        });
+
+                        if (!matched) return;
+
+                        var row = findRow(label);
+                        if (row) {
+                            row.style.display = visible ? '' : 'none';
+                        }
+                    });
+                }
+
+                function findPresetSelect() {
+                    return document.getElementById('extra_ai_prompt_style')
+                        || document.querySelector('select[name=\"extra_ai_prompt_style\"]')
+                        || document.querySelector('select[name*=\"ai_prompt_style\"]');
+                }
+
+                function findTemplateTextarea() {
+                    return document.getElementById('extra_ai_prompt_template')
+                        || document.querySelector('textarea[name=\"extra_ai_prompt_template\"]')
+                        || document.querySelector('textarea[name*=\"ai_prompt_template\"]');
+                }
+
+                function getTemplateEditor() {
+                    if (typeof CKEDITOR === 'undefined') {
+                        return null;
+                    }
+                    return CKEDITOR.instances['extra_ai_prompt_template'] || null;
+                }
+
+                function setTemplateValue(value) {
+                    var editor = getTemplateEditor();
+                    if (editor) {
+                        editor.setData(value);
+                    }
+
+                    var textarea = findTemplateTextarea();
+                    if (textarea) {
+                        textarea.value = value;
+                    }
+                }
+
+                function normalizePreset(value) {
+                    value = (value || 'standard').toString().trim();
+                    if (promptTemplates[value] || value === 'custom') {
+                        return value;
+                    }
+
+                    value = value.toLowerCase().replace(/[\\s-]+/g, '_');
+                    var map = {
+                        'prompt_standar_(seimbang_&_umum)': 'standard',
+                        'prompt_ketat_konsep_(abaikan_tata_bahasa_/_typo)': 'concept_strict',
+                        'prompt_analitis_berjenjang_(partial_credit)': 'partial_credit',
+                        'prompt_sangat_ketat_(strict_keyword_matching)': 'strict_keyword',
+                        'prompt_step_by_step_(tingkat_konsistensi_tertinggi)': 'step_by_step',
+                        'custom_(gunakan_template_manual)': 'custom'
+                    };
+
+                    return map[value] || 'standard';
+                }
+
+                function syncTemplateFromPreset(force) {
+                    var preset = findPresetSelect();
+                    if (!preset) return;
+
+                    if (!preset.value) {
+                        preset.value = 'standard';
+                    }
+
+                    var selected = normalizePreset(preset.value);
+                    if (selected === 'custom') {
+                        return;
+                    }
+
+                    if (force || promptTemplates[selected]) {
+                        setTemplateValue(promptTemplates[selected] || promptTemplates.standard);
+                    }
+                }
+
                 function toggleExpectedAnswer() {
                     // Chamilo render checkbox dengan name 'extra_ai_eval[extra_ai_eval]'
-                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]')
+                          || document.querySelector('input[name=\"extra_ai_eval\"]')
+                          || document.querySelector('input[name*=\"ai_eval\"]');
+                    var isFreeAnswer = findQuestionType() === freeAnswerType;
+
+                    if (cb) {
+                        setRowVisible(cb, isFreeAnswer);
+                    }
 
                     // Cari wrapper expected_answer
                     var wrap = document.getElementById('extra_expected_answer')
@@ -2069,26 +2427,32 @@ abstract class Question
                              || document.querySelector('input[name*=\"expected_answer\"]');
 
                     if (wrap) {
-                        var row = wrap.closest('.form-group') || wrap.closest('tr') || wrap.parentElement.parentElement;
-                        if (cb && row) {
-                            row.style.display = cb.checked ? '' : 'none';
-                        }
+                        setRowVisible(wrap, isFreeAnswer && cb && cb.checked);
                     }
 
                     // Toggle ai_auto_grade ikut ai_eval
                     var autoGradeEl = document.querySelector('input[name=\"extra_ai_auto_grade[extra_ai_auto_grade]\"]')
                                    || document.querySelector('input[name*=\"ai_auto_grade\"]');
                     if (autoGradeEl) {
-                        var autoRow = autoGradeEl.closest('.form-group') || autoGradeEl.closest('tr') || autoGradeEl.parentElement.parentElement;
-                        if (cb && autoRow) {
-                            autoRow.style.display = cb.checked ? '' : 'none';
-                        }
+                        setRowVisible(autoGradeEl, isFreeAnswer && cb && cb.checked);
+                    }
+
+                    var showAiSettings = isFreeAnswer && cb && cb.checked;
+                    document.querySelectorAll('[id*=\"prompt\"], [name*=\"prompt\"], [id*=\"expected_answer\"], [name*=\"expected_answer\"], [id*=\"ai_auto_grade\"], [name*=\"ai_auto_grade\"]').forEach(function(el) {
+                        setRowVisible(el, showAiSettings);
+                    });
+                    toggleRowsByLabel(showAiSettings);
+
+                    if (showAiSettings) {
+                        syncTemplateFromPreset(false);
                     }
                 }
 
                 function validateBeforeSubmit(e) {
-                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
-                    if (!cb || !cb.checked) return true;
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]')
+                          || document.querySelector('input[name=\"extra_ai_eval\"]')
+                          || document.querySelector('input[name*=\"ai_eval\"]');
+                    if (findQuestionType() !== freeAnswerType || !cb || !cb.checked) return true;
 
                     var val = '';
 
@@ -2130,13 +2494,28 @@ abstract class Question
                     return true;
                 }
 
-                document.addEventListener('DOMContentLoaded', function() {
+                function bindAiToggle() {
                     toggleExpectedAnswer();
 
-                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]');
+                    var cb = document.querySelector('input[name=\"extra_ai_eval[extra_ai_eval]\"]')
+                          || document.querySelector('input[name=\"extra_ai_eval\"]')
+                          || document.querySelector('input[name*=\"ai_eval\"]');
                     if (cb) {
                         cb.addEventListener('change', toggleExpectedAnswer);
                     }
+
+                    var preset = findPresetSelect();
+                    if (preset) {
+                        preset.addEventListener('change', function() {
+                            syncTemplateFromPreset(true);
+                        });
+                    }
+
+                    ['question_type_hidden', 'answerType', 'type'].forEach(function(name) {
+                        document.querySelectorAll('[name=\"' + name + '\"]').forEach(function(el) {
+                            el.addEventListener('change', toggleExpectedAnswer);
+                        });
+                    });
 
                     // Hook ke semua tombol submit di halaman
                     document.querySelectorAll('button[type=\"submit\"], input[type=\"submit\"]').forEach(function(btn) {
@@ -2147,7 +2526,13 @@ abstract class Question
                     document.querySelectorAll('form').forEach(function(frm) {
                         frm.addEventListener('submit', validateBeforeSubmit);
                     });
-                });
+                }
+
+                bindAiToggle();
+                document.addEventListener('DOMContentLoaded', bindAiToggle);
+                setTimeout(toggleExpectedAnswer, 300);
+                setTimeout(toggleExpectedAnswer, 900);
+                setTimeout(function() { syncTemplateFromPreset(false); }, 1200);
             })();
             </script>
             ");
@@ -2156,7 +2541,8 @@ abstract class Question
         // default values
 
         // Came from he question pool
-        if (isset($_GET['fromExercise'])
+        if (
+            isset($_GET['fromExercise'])
             || (!isset($_GET['newQuestion']) || $isContent)
         ) {
             try {
@@ -2207,6 +2593,9 @@ abstract class Question
      */
     public function processCreation($form, $exercise)
     {
+        $aiPluginSetting = api_get_plugin_setting('ai_evaluation', 'enabled');
+        $aiEnabled = ($aiPluginSetting === 'true');
+
         $this->updateTitle($form->getSubmitValue('questionName'));
         $this->updateDescription($form->getSubmitValue('questionDescription'));
         $this->updateLevel($form->getSubmitValue('questionLevel'));
@@ -2221,7 +2610,8 @@ abstract class Question
             $exercise->addToList($this->iid);
 
             // Only update position in creation and when using ordered or random types.
-            if ($creationMode &&
+            if (
+                $creationMode &&
                 in_array($exercise->questionSelectionType, [EX_Q_SELECTION_ORDERED, EX_Q_SELECTION_RANDOM])
             ) {
                 $exercise->update_question_positions();
@@ -2237,7 +2627,7 @@ abstract class Question
             if ($aiEnabled && $this->type == FREE_ANSWER) {
                 $expectedAnswerVal = trim($form->getSubmitValue('extra_expected_answer') ?? '');
                 if (!empty($expectedAnswerVal)) {
-                    require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
+                    require_once api_get_path(SYS_PLUGIN_PATH) . 'ai_evaluation/lib/AiEvaluationLib.php';
                     AiEvaluationLib::saveExpectedAnswer($this->iid, $expectedAnswerVal);
                 }
             }
@@ -2309,13 +2699,13 @@ abstract class Question
             $explanation = get_lang($type->getExplanation());
             echo '<li>';
             echo '<div class="icon-image">';
-            $icon = '<a href="admin.php?'.api_get_cidreq().'&newQuestion=yes&answerType='.$i.'">'.
-                Display::return_icon($img, $explanation, null, ICON_SIZE_BIG).'</a>';
+            $icon = '<a href="admin.php?' . api_get_cidreq() . '&newQuestion=yes&answerType=' . $i . '">' .
+                Display::return_icon($img, $explanation, null, ICON_SIZE_BIG) . '</a>';
 
             if ($objExercise->force_edit_exercise_in_lp === false) {
                 if ($objExercise->exercise_was_added_in_lp == true) {
                     $img = pathinfo($img);
-                    $img = $img['filename'].'_na.'.$img['extension'];
+                    $img = $img['filename'] . '_na.' . $img['extension'];
                     $icon = Display::return_icon($img, $explanation, null, ICON_SIZE_BIG);
                 }
             }
@@ -2335,9 +2725,9 @@ abstract class Question
             );
         } else {
             if (in_array($feedbackType, [EXERCISE_FEEDBACK_TYPE_DIRECT, EXERCISE_FEEDBACK_TYPE_POPUP])) {
-                echo $url = "<a href=\"question_pool.php?".api_get_cidreq()."&type=1&fromExercise=$exerciseId\">";
+                echo $url = "<a href=\"question_pool.php?" . api_get_cidreq() . "&type=1&fromExercise=$exerciseId\">";
             } else {
-                echo $url = '<a href="question_pool.php?'.api_get_cidreq().'&fromExercise='.$exerciseId.'">';
+                echo $url = '<a href="question_pool.php?' . api_get_cidreq() . '&fromExercise=' . $exerciseId . '">';
             }
             echo Display::return_icon(
                 'database.png',
@@ -2460,8 +2850,7 @@ abstract class Question
         if (in_array($exercise->results_disabled, [
             RESULT_DISABLE_SHOW_ONLY_IN_CORRECT_ANSWER,
             RESULT_DISABLE_SHOW_SCORE_AND_EXPECTED_ANSWERS_AND_RANKING,
-        ])
-        ) {
+        ])) {
             $scoreLabel = get_lang('QuizWrongAnswerHereIsTheCorrectOne');
         }
 
@@ -2472,8 +2861,7 @@ abstract class Question
             if (in_array($exercise->results_disabled, [
                 RESULT_DISABLE_SHOW_ONLY_IN_CORRECT_ANSWER,
                 RESULT_DISABLE_SHOW_SCORE_AND_EXPECTED_ANSWERS_AND_RANKING,
-            ])
-            ) {
+            ])) {
                 $scoreLabel = get_lang('CorrectAnswer');
             }
             $class = 'success';
@@ -2494,7 +2882,7 @@ abstract class Question
                     $class = 'warning';
                     if (isset($score['weight'])) {
                         $weight = float_format($score['weight'], 1);
-                        $score['result'] = ' ? / '.$weight;
+                        $score['result'] = ' ? / ' . $weight;
                     }
                     $model = ExerciseLib::getCourseScoreModel();
                     if (!empty($model)) {
@@ -2511,8 +2899,7 @@ abstract class Question
                 if (in_array($exercise->results_disabled, [
                     RESULT_DISABLE_SHOW_ONLY_IN_CORRECT_ANSWER,
                     RESULT_DISABLE_SHOW_SCORE_AND_EXPECTED_ANSWERS_AND_RANKING,
-                ])
-                ) {
+                ])) {
                     if (isset($score['user_answered'])) {
                         if ($score['user_answered'] === false) {
                             $scoreLabel = get_lang('Unanswered');
@@ -2544,7 +2931,7 @@ abstract class Question
         if ($exercise->getHideQuestionNumber()) {
             $title = Display::page_subheader2($this->question);
         } else {
-            $title = Display::page_subheader2($counterLabel.'. '.$this->question);
+            $title = Display::page_subheader2($counterLabel . '. ' . $this->question);
         }
         $header .= $title;
 
@@ -2562,8 +2949,7 @@ abstract class Question
             if (in_array($exercise->results_disabled, [
                 RESULT_DISABLE_SHOW_ONLY_IN_CORRECT_ANSWER,
                 RESULT_DISABLE_SHOW_SCORE_AND_EXPECTED_ANSWERS_AND_RANKING,
-            ])
-            ) {
+            ])) {
                 $score['result'] = null;
             }
             $header .= $exercise->getQuestionRibbon($class, $scoreLabel, $score['result'], $scoreCurrent);
@@ -2593,7 +2979,7 @@ abstract class Question
                     )
                 );
             }
-            $header .= $message.'<br />';
+            $header .= $message . '<br />';
         }
 
         if ($exercise->hideComment && in_array($this->type, [HOT_SPOT, HOT_SPOT_COMBINATION])) {
@@ -2892,7 +3278,7 @@ abstract class Question
      */
     public function returnFormatFeedback()
     {
-        return '<br />'.Display::return_message($this->feedback, 'normal', false);
+        return '<br />' . Display::return_message($this->feedback, 'normal', false);
     }
 
     /**
@@ -3047,7 +3433,7 @@ abstract class Question
             return false;
         }
 
-        $picturePath = $this->getHotSpotFolderInCourse().'/'.$this->getPictureFilename();
+        $picturePath = $this->getHotSpotFolderInCourse() . '/' . $this->getPictureFilename();
 
         // Get dimensions from current image.
         $my_image = new Image($picturePath);

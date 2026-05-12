@@ -18,6 +18,8 @@ class AiEvaluationLib
     private const DEFAULT_RETRY_DELAY_SECONDS = 30;
     private const DEFAULT_MAX_RETRY_DELAY_SECONDS = 300;
     private const DEFAULT_RUNNING_TIMEOUT_MINUTES = 10;
+    private static bool $backgroundWorkerTriggered = false;
+    private static bool $backgroundWorkerScheduled = false;
 
     // =========================================================================
     // BOOTSTRAP
@@ -34,6 +36,7 @@ class AiEvaluationLib
             student_id    INT NOT NULL,
             status        VARCHAR(20)   NOT NULL DEFAULT 'pending',
             provider      VARCHAR(40)   DEFAULT NULL,
+            model         VARCHAR(120)  DEFAULT NULL,
             requested_at  DATETIME      NOT NULL,
             started_at    DATETIME      DEFAULT NULL,
             completed_at  DATETIME      DEFAULT NULL,
@@ -67,6 +70,11 @@ class AiEvaluationLib
             Database::query("ALTER TABLE $tbl ADD INDEX idx_status_next_attempt (status, next_attempt_at, requested_at)");
         }
 
+        $hasModel = Database::query("SHOW COLUMNS FROM $tbl LIKE 'model'");
+        if (!Database::num_rows($hasModel)) {
+            Database::query("ALTER TABLE $tbl ADD COLUMN model VARCHAR(120) DEFAULT NULL AFTER provider");
+        }
+
         self::ensureLogTable();
     }
 
@@ -89,6 +97,7 @@ class AiEvaluationLib
             status          VARCHAR(20) NOT NULL,
             error_message   LONGTEXT NULL,
             provider        VARCHAR(40) DEFAULT NULL,
+            model           VARCHAR(120) DEFAULT NULL,
             retry_count     INT NOT NULL DEFAULT 0,
             start_date      DATETIME DEFAULT NULL,
             end_date        DATETIME DEFAULT NULL,
@@ -100,6 +109,11 @@ class AiEvaluationLib
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
         Database::query($sql);
+
+        $hasModel = Database::query("SHOW COLUMNS FROM $tbl LIKE 'model'");
+        if (!Database::num_rows($hasModel)) {
+            Database::query("ALTER TABLE $tbl ADD COLUMN model VARCHAR(120) DEFAULT NULL AFTER provider");
+        }
     }
 
     // =========================================================================
@@ -109,10 +123,143 @@ class AiEvaluationLib
     public static function getConfig(): ?array
     {
         $cfg = api_get_configuration_value('ai_evaluation');
-        if (!$cfg || empty($cfg['enabled'])) {
+        if (!is_array($cfg)) {
+            $cfg = [];
+        }
+
+        $pluginKeys = [
+            'enabled',
+            'provider',
+            'api_key',
+            'endpoint',
+            'model',
+            'temperature',
+            'max_output_tokens',
+            'thinking_budget',
+            'timeout_seconds',
+            'default_max_score',
+            'fallback_local',
+            'max_retries',
+            'verify_ssl',
+            'prompt_template',
+        ];
+
+        foreach ($pluginKeys as $key) {
+            $pluginValue = api_get_plugin_setting('ai_evaluation', $key);
+            if ($pluginValue === null || $pluginValue === '') {
+                continue;
+            }
+            $cfg[$key] = $pluginValue;
+        }
+
+        $enabled = self::toBool($cfg['enabled'] ?? false);
+        if (!$enabled) {
             return null;
         }
+
+        $cfg['enabled'] = true;
+        $cfg['provider'] = self::normalizeProvider((string) ($cfg['provider'] ?? 'gemini'));
+
+        if (isset($cfg['verify_ssl'])) {
+            $cfg['verify_ssl'] = self::toBool($cfg['verify_ssl']);
+        }
+
+        if (isset($cfg['temperature'])) {
+            $cfg['temperature'] = (float) $cfg['temperature'];
+        }
+
+        if (isset($cfg['max_output_tokens'])) {
+            $cfg['max_output_tokens'] = (int) $cfg['max_output_tokens'];
+        }
+
+        if (isset($cfg['timeout_seconds'])) {
+            $cfg['timeout_seconds'] = (int) $cfg['timeout_seconds'];
+        }
+
+        if (isset($cfg['thinking_budget'])) {
+            $cfg['thinking_budget'] = (int) $cfg['thinking_budget'];
+        }
+
+        if (isset($cfg['default_max_score'])) {
+            $cfg['default_max_score'] = (float) $cfg['default_max_score'];
+        }
+
+        if (isset($cfg['max_retries'])) {
+            $cfg['max_retries'] = (int) $cfg['max_retries'];
+        }
+
+        $cfg['model'] = trim((string) ($cfg['model'] ?? ''));
+        $cfg['endpoint'] = trim((string) ($cfg['endpoint'] ?? ''));
+        if ($cfg['endpoint'] === '') {
+            $cfg['endpoint'] = self::defaultEndpoint($cfg['provider'], $cfg['model']);
+        }
+
         return $cfg;
+    }
+
+    private static function normalizeProvider(string $provider): string
+    {
+        $provider = strtolower(trim($provider));
+
+        if ($provider === '' || $provider === 'google') {
+            return 'gemini';
+        }
+
+        $aliases = [
+            'gpt' => 'openai',
+            'chatgpt' => 'openai',
+            'anthropic' => 'claude',
+        ];
+
+        return $aliases[$provider] ?? $provider;
+    }
+
+    private static function defaultModel(string $provider): string
+    {
+        switch ($provider) {
+            case 'openai':
+                return 'gpt-4o-mini';
+            case 'claude':
+                return 'claude-3-5-haiku-latest';
+            case 'deepseek':
+                return 'deepseek-chat';
+            case 'ollama':
+                return 'llama3:latest';
+            case 'gemini':
+                return 'gemini-2.5-flash';
+            default:
+                return 'gpt-4o-mini';
+        }
+    }
+
+    private static function defaultEndpoint(string $provider, string $model = ''): string
+    {
+        $model = $model !== '' ? $model : self::defaultModel($provider);
+
+        switch ($provider) {
+            case 'openai':
+                return 'https://api.openai.com/v1/chat/completions';
+            case 'claude':
+                return 'https://api.anthropic.com/v1/messages';
+            case 'deepseek':
+                return 'https://api.deepseek.com/chat/completions';
+            case 'ollama':
+                return 'http://localhost:11434/api/chat';
+            case 'gemini':
+                return 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode($model) . ':generateContent';
+            default:
+                return '';
+        }
+    }
+
+    private static function toBool($value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        $normalized = strtolower(trim((string) $value));
+        return in_array($normalized, ['1', 'true', 'yes', 'on'], true);
     }
 
     // =========================================================================
@@ -129,6 +276,8 @@ class AiEvaluationLib
             return;
         }
 
+        self::scheduleBackgroundWorker();
+
         self::ensureTable();
         $tbl = Database::get_main_table(self::TABLE);
 
@@ -138,6 +287,7 @@ class AiEvaluationLib
         ]);
 
         if ($exists) {
+            self::triggerBackgroundWorker();
             return;
         }
 
@@ -145,138 +295,42 @@ class AiEvaluationLib
 
         $queuedAt = api_get_utc_datetime();
 
+        $cfg = self::getConfig();
+
         $queueId = Database::insert($tbl, [
             'exe_id'       => $exeId,
             'question_id'  => $questionId,
             'student_id'   => $studentId,
             'status'       => 'pending',
-            'provider'     => self::getConfig()['provider'] ?? null,
+            'provider'     => $cfg['provider'] ?? null,
+            'model'        => $cfg['model'] ?? null,
             'requested_at' => $queuedAt,
             'retry_count'  => 0,
         ]);
 
-        if (!$queueId) {
-            return;
+        if ($queueId) {
+            self::writeExecutionLog([
+                'queue_id'      => (int) $queueId,
+                'exe_id'        => $exeId,
+                'question_id'   => $questionId,
+                'student_id'    => $studentId,
+                'teacher_id'    => null,
+                'student_name'  => self::getLogDisplayName($studentId, 'Student'),
+                'teacher_name'  => 'System',
+                'question_text' => $logContent['question_text'],
+                'answer_text'   => $logContent['answer_text'],
+                'ai_answer'     => null,
+                'status'        => 'pending',
+                'error_message' => null,
+                'provider'      => $cfg['provider'] ?? null,
+                'model'         => $cfg['model'] ?? null,
+                'retry_count'   => 0,
+                'start_date'    => $queuedAt,
+                'end_date'      => $queuedAt,
+            ]);
         }
 
-        $queueId = (int) $queueId;
-        if ($queueId <= 0) {
-            $queueId = (int) Database::insert_id();
-        }
-
-        self::writeExecutionLog([
-            'queue_id'      => $queueId > 0 ? $queueId : null,
-            'exe_id'        => $exeId,
-            'question_id'   => $questionId,
-            'student_id'    => $studentId,
-            'teacher_id'    => null,
-            'student_name'  => self::getLogDisplayName($studentId, 'Student'),
-            'teacher_name'  => 'System',
-            'question_text' => $logContent['question_text'],
-            'answer_text'   => $logContent['answer_text'],
-            'ai_answer'     => null,
-            'status'        => 'pending',
-            'error_message' => null,
-            'provider'      => self::getConfig()['provider'] ?? null,
-            'retry_count'   => 0,
-            'start_date'    => $queuedAt,
-            'end_date'      => $queuedAt,
-        ]);
-    }
-
-    private static function getLogDisplayName(?int $userId, string $fallback): string
-    {
-        if ($userId === null || $userId <= 0) {
-            return $fallback;
-        }
-
-        $userInfo = api_get_user_info($userId);
-        if (!empty($userInfo['complete_name'])) {
-            return (string) $userInfo['complete_name'];
-        }
-
-        return $fallback.' #'.$userId;
-    }
-
-    private static function buildAiAnswerText(array $parsed, float $maxScore): string
-    {
-        $score = isset($parsed['score']) ? (float) $parsed['score'] : 0.0;
-        $feedback = trim((string) ($parsed['feedback'] ?? ''));
-        $parts = [
-            'Score: '.$score.' / '.$maxScore,
-        ];
-
-        if ($feedback !== '') {
-            $parts[] = 'Feedback: '.$feedback;
-        }
-
-        if (isset($parsed['confidence'])) {
-            $parts[] = 'Confidence: '.round((float) $parsed['confidence'] * 100).' %';
-        }
-
-        return implode("\n", $parts);
-    }
-
-    private static function getExecutionLogContent(int $exeId, int $questionId): array
-    {
-        $content = [
-            'question_text' => null,
-            'answer_text'   => null,
-        ];
-
-        $trackTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_EXERCISES);
-        $trackRes = Database::query("SELECT c_id FROM $trackTable WHERE exe_id = $exeId LIMIT 1");
-        if (!Database::num_rows($trackRes)) {
-            return $content;
-        }
-
-        $trackRow = Database::fetch_array($trackRes, 'ASSOC');
-        $courseInfo = api_get_course_info_by_id($trackRow['c_id']);
-        if (!$courseInfo) {
-            return $content;
-        }
-
-        $question = Question::read($questionId, $courseInfo);
-        if ($question) {
-            $content['question_text'] = mb_substr(strip_tags((string) $question->question), 0, 1500);
-        }
-
-        $attemptTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_ATTEMPT);
-        $attemptRes = Database::query(
-            "SELECT answer FROM $attemptTable WHERE exe_id = $exeId AND question_id = $questionId LIMIT 1"
-        );
-        if (Database::num_rows($attemptRes)) {
-            $attempt = Database::fetch_array($attemptRes, 'ASSOC');
-            $content['answer_text'] = mb_substr(trim((string) ($attempt['answer'] ?? '')), 0, 2000);
-        }
-
-        return $content;
-    }
-
-    private static function writeExecutionLog(array $payload): void
-    {
-        self::ensureLogTable();
-        $tbl = Database::get_main_table(self::LOG_TABLE);
-
-        Database::insert($tbl, [
-            'queue_id'      => $payload['queue_id'] ?? null,
-            'exe_id'        => (int) ($payload['exe_id'] ?? 0),
-            'question_id'   => (int) ($payload['question_id'] ?? 0),
-            'student_id'    => (int) ($payload['student_id'] ?? 0),
-            'teacher_id'    => !empty($payload['teacher_id']) ? (int) $payload['teacher_id'] : null,
-            'student_name'  => $payload['student_name'] ?? null,
-            'teacher_name'  => $payload['teacher_name'] ?? null,
-            'question_text' => $payload['question_text'] ?? null,
-            'answer_text'   => $payload['answer_text'] ?? null,
-            'ai_answer'     => $payload['ai_answer'] ?? null,
-            'status'        => (string) ($payload['status'] ?? 'error'),
-            'error_message' => $payload['error_message'] ?? null,
-            'provider'      => $payload['provider'] ?? null,
-            'retry_count'   => (int) ($payload['retry_count'] ?? 0),
-            'start_date'    => $payload['start_date'] ?? null,
-            'end_date'      => $payload['end_date'] ?? null,
-            'created_at'    => api_get_utc_datetime(),
-        ]);
+        self::triggerBackgroundWorker();
     }
 
     public static function getStatus(int $exeId, int $questionId): ?array
@@ -444,10 +498,10 @@ class AiEvaluationLib
         ], ['id = ?' => [$item['id']]]);
 
         try {
-            if (api_get_user_id() > 0 && (api_is_platform_admin() || api_is_allowed_to_edit() || api_is_course_admin() || api_is_course_tutor())) {
-                $teacherId = (int) api_get_user_id();
-                $teacherName = self::getLogDisplayName($teacherId, 'System');
-            }
+            $exeId = (int) $item['exe_id'];
+            $qId   = (int) $item['question_id'];
+            $retryCount = (int) ($item['retry_count'] ?? 0);
+            $maxRetries = self::getMaxRetries($cfg);
 
             // Ambil course dari tracking
             $trackTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_EXERCISES);
@@ -494,11 +548,21 @@ class AiEvaluationLib
                 throw new Exception('Jawaban ekspektasi belum diisi. Silakan lengkapi soal sebelum penilaian AI dijalankan.');
             }
 
-            $prompt = $retryCount > 0
-                ? "Return ONLY JSON {\"score\": <0-$maxScore>, \"feedback\": \"brief\"}. Q: $qText A: $aText"
-                : self::buildPrompt($cfg, $qText, $aText, $maxScore, $expectedAnswer);
+            if ($retryCount > 0) {
+                $retryQ = mb_substr($qText, 0, 600);
+                $retryA = mb_substr($aText, 0, 1000);
+                $prompt = "Return ONLY valid JSON (single line) with keys score, confidence, feedback. "
+                    . "The score field MUST be the final mark on the question scale 0-$maxScore. "
+                    . "Do not return a percentage unless the maximum score is 100. "
+                    . "If your internal grade is a percentage, convert it first: score = percentage / 100 * $maxScore. "
+                    . "Question: $retryQ Answer: $retryA";
+            } else {
+                $promptType = self::getPromptType($qId);
+                $questionPromptTemplate = self::getQuestionPromptTemplate($qId);
+                $prompt = self::buildPrompt($cfg, $qText, $aText, $maxScore, $expectedAnswer, $promptType, $questionPromptTemplate);
+            }
 
-            $apiResult = self::callProvider($cfg, $prompt);
+            $apiResult = self::callProvider($cfg, $prompt, $maxScore);
             $parsed    = self::parseAiResult($apiResult, $maxScore);
 
             // Retry jika response kosong / malformed: tetap pending dengan jeda.
@@ -507,9 +571,11 @@ class AiEvaluationLib
                 Database::update($tbl, [
                     'status'          => 'pending',
                     'error_message'   => 'Empty response, retry #' . ($retryCount + 1),
+                    'raw_response'    => $apiResult,
                     'retry_count'     => $retryCount + 1,
                     'next_attempt_at' => self::utcNowPlusSeconds($delaySeconds),
                     'last_error_at'   => api_get_utc_datetime(),
+                    'started_at'      => null,
                 ], ['id = ?' => [$item['id']]]);
 
                 self::writeExecutionLog([
@@ -526,6 +592,7 @@ class AiEvaluationLib
                     'status'        => 'retry',
                     'error_message' => 'Empty response, retry #' . ($retryCount + 1),
                     'provider'      => $cfg['provider'] ?? null,
+                    'model'         => $cfg['model'] ?? null,
                     'retry_count'   => $retryCount + 1,
                     'start_date'    => $startDate,
                     'end_date'      => api_get_utc_datetime(),
@@ -567,6 +634,7 @@ class AiEvaluationLib
                 'status'        => $statusFinal,
                 'error_message' => $errorMsg,
                 'provider'      => $cfg['provider'] ?? null,
+                'model'         => $cfg['model'] ?? null,
                 'retry_count'   => $retryCount,
                 'start_date'    => $startDate,
                 'end_date'      => api_get_utc_datetime(),
@@ -592,29 +660,30 @@ class AiEvaluationLib
                     // Confidence tinggi > 80% -> langsung simpan + auto validate
                     $teacherComment = '<p>[Dinilai AI - Confidence Tinggi]</p>'
                         . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
-                    Database::update($attemptTable,
+                    Database::update(
+                        $attemptTable,
                         ['teacher_comment' => $teacherComment, 'marks' => $parsed['score']],
                         ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
                     );
                     $autoValidate = true;
-
                 } elseif ($confidence >= 0.6) {
                     // Confidence sedang 60-80% -> simpan + ragu-ragu + auto validate
                     $confPct = round($confidence * 100);
                     $teacherComment = '<p>[Dinilai AI - Perlu Verifikasi (Confidence: ' . $confPct . '%)]</p>'
                         . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
-                    Database::update($attemptTable,
+                    Database::update(
+                        $attemptTable,
                         ['teacher_comment' => $teacherComment, 'marks' => $parsed['score']],
                         ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
                     );
                     $autoValidate = true;
-
                 } else {
                     // Confidence rendah < 60% -> flag, jangan auto validate
                     $confPct = round($confidence * 100);
                     $teacherComment = '<p>[Dinilai AI - Perlu Review Manual (Confidence: ' . $confPct . '%)]</p>'
                         . '<p>' . htmlspecialchars($parsed['feedback']) . '</p>';
-                    Database::update($attemptTable,
+                    Database::update(
+                        $attemptTable,
                         ['teacher_comment' => $teacherComment],
                         ['exe_id = ? AND question_id = ?' => [$exeId, $qId]]
                     );
@@ -627,7 +696,22 @@ class AiEvaluationLib
                     $totalRes   = Database::query("SELECT SUM(marks) as total FROM $attemptTable WHERE exe_id = $exeId");
                     $totalRow   = Database::fetch_array($totalRes, 'ASSOC');
                     $totalScore = (float) ($totalRow['total'] ?? 0);
-                    Database::query("UPDATE $trackTable SET exe_result = $totalScore WHERE exe_id = $exeId");
+
+                    $questionTable = Database::get_course_table(TABLE_QUIZ_QUESTION);
+                    $maxRes = Database::query(
+                        "SELECT SUM(q.ponderation) AS total
+                         FROM $attemptTable a
+                         INNER JOIN $questionTable q ON q.iid = a.question_id
+                         WHERE a.exe_id = $exeId"
+                    );
+                    $maxRow = Database::fetch_array($maxRes, 'ASSOC');
+                    $totalMaxScore = (float) ($maxRow['total'] ?? 0);
+
+                    if ($totalMaxScore > 0) {
+                        Database::query("UPDATE $trackTable SET exe_result = $totalScore, exe_weighting = $totalMaxScore WHERE exe_id = $exeId");
+                    } else {
+                        Database::query("UPDATE $trackTable SET exe_result = $totalScore WHERE exe_id = $exeId");
+                    }
 
                     // Insert recording per soal agar $revised = 1 di exercise_result.class.php
                     // Chamilo cek: SELECT dari track_e_attempt_recording WHERE author != '' AND exe_id = X
@@ -652,7 +736,7 @@ class AiEvaluationLib
             }
         } catch (Exception $e) {
             $retryCount = (int) ($item['retry_count'] ?? 0);
-            $maxRetries = (int) ($cfg['max_retry_count'] ?? 0);
+            $maxRetries = self::getMaxRetries($cfg);
             $errorMessage = (string) $e->getMessage();
             $isTransient = self::isTransientError($errorMessage);
             $startDate = !empty($item['started_at']) ? (string) $item['started_at'] : api_get_utc_datetime();
@@ -690,6 +774,7 @@ class AiEvaluationLib
                     'status'        => 'retry',
                     'error_message' => $errorMessage,
                     'provider'      => $cfg['provider'] ?? null,
+                    'model'         => $cfg['model'] ?? null,
                     'retry_count'   => $retryCount + 1,
                     'start_date'    => $startDate,
                     'end_date'      => api_get_utc_datetime(),
@@ -720,6 +805,7 @@ class AiEvaluationLib
                     'status'        => 'error',
                     'error_message' => $errorMessage,
                     'provider'      => $cfg['provider'] ?? null,
+                    'model'         => $cfg['model'] ?? null,
                     'retry_count'   => $retryCount,
                     'start_date'    => $startDate,
                     'end_date'      => api_get_utc_datetime(),
@@ -773,18 +859,157 @@ class AiEvaluationLib
         ]);
     }
 
+    public static function getPromptType(int $questionId): string
+    {
+        $extraFieldValue = new ExtraFieldValue('question');
+        $val = $extraFieldValue->get_values_by_handler_and_field_variable($questionId, 'ai_prompt_style');
+
+        $promptType = self::normalizePromptType((string) ($val['value'] ?? 'standard'));
+        $available = array_keys(self::getPromptTemplates());
+
+        return in_array($promptType, $available, true) || $promptType === 'custom' ? $promptType : 'standard';
+    }
+
+    public static function getQuestionPromptTemplate(int $questionId): string
+    {
+        $extraFieldValue = new ExtraFieldValue('question');
+        $val = $extraFieldValue->get_values_by_handler_and_field_variable($questionId, 'ai_prompt_template');
+
+        return trim((string) ($val['value'] ?? ''));
+    }
+
+    private static function normalizePromptType(string $promptType): string
+    {
+        $promptType = trim($promptType);
+        $normalized = strtolower($promptType);
+        $normalized = str_replace([' ', '-'], '_', $normalized);
+
+        $map = [
+            'prompt_standar_(seimbang_&_umum)' => 'standard',
+            'prompt_ketat_konsep_(abaikan_tata_bahasa_/_typo)' => 'concept_strict',
+            'prompt_ketat_konsep' => 'concept_strict',
+            'prompt_analitis_berjenjang_(partial_credit)' => 'partial_credit',
+            'prompt_analitis_berjenjang' => 'partial_credit',
+            'prompt_sangat_ketat_(strict_keyword_matching)' => 'strict_keyword',
+            'prompt_sangat_ketat' => 'strict_keyword',
+            'prompt_step_by_step_(tingkat_konsistensi_tertinggi)' => 'step_by_step',
+            'prompt_step_by_step' => 'step_by_step',
+            'custom_(gunakan_template_manual)' => 'custom',
+        ];
+
+        return $map[$normalized] ?? $normalized;
+    }
+
     // =========================================================================
     // PRIVATE HELPERS
     // =========================================================================
+
+    private static function getLogDisplayName(?int $userId, string $fallback): string
+    {
+        if ($userId === null || $userId <= 0) {
+            return $fallback;
+        }
+
+        $userInfo = api_get_user_info($userId);
+        if (!empty($userInfo['complete_name'])) {
+            return (string) $userInfo['complete_name'];
+        }
+
+        return $fallback . ' #' . $userId;
+    }
+
+    private static function getExecutionLogContent(int $exeId, int $questionId): array
+    {
+        $content = [
+            'question_text' => null,
+            'answer_text'   => null,
+        ];
+
+        $trackTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_EXERCISES);
+        $trackRes = Database::query("SELECT c_id FROM $trackTable WHERE exe_id = $exeId LIMIT 1");
+        if (!Database::num_rows($trackRes)) {
+            return $content;
+        }
+
+        $trackRow = Database::fetch_array($trackRes, 'ASSOC');
+        $courseInfo = api_get_course_info_by_id($trackRow['c_id']);
+        if (!$courseInfo) {
+            return $content;
+        }
+
+        $question = Question::read($questionId, $courseInfo);
+        if ($question) {
+            $content['question_text'] = mb_substr(strip_tags((string) $question->question), 0, 1500);
+        }
+
+        $attemptTable = Database::get_main_table(TABLE_STATISTIC_TRACK_E_ATTEMPT);
+        $attemptRes = Database::query(
+            "SELECT answer FROM $attemptTable WHERE exe_id = $exeId AND question_id = $questionId LIMIT 1"
+        );
+        if (Database::num_rows($attemptRes)) {
+            $attempt = Database::fetch_array($attemptRes, 'ASSOC');
+            $content['answer_text'] = mb_substr(trim((string) ($attempt['answer'] ?? '')), 0, 2000);
+        }
+
+        return $content;
+    }
+
+    private static function writeExecutionLog(array $payload): void
+    {
+        self::ensureLogTable();
+        $tbl = Database::get_main_table(self::LOG_TABLE);
+
+        Database::insert($tbl, [
+            'queue_id'      => $payload['queue_id'] ?? null,
+            'exe_id'        => (int) ($payload['exe_id'] ?? 0),
+            'question_id'   => (int) ($payload['question_id'] ?? 0),
+            'student_id'    => (int) ($payload['student_id'] ?? 0),
+            'teacher_id'    => !empty($payload['teacher_id']) ? (int) $payload['teacher_id'] : null,
+            'student_name'  => $payload['student_name'] ?? null,
+            'teacher_name'  => $payload['teacher_name'] ?? null,
+            'question_text' => $payload['question_text'] ?? null,
+            'answer_text'   => $payload['answer_text'] ?? null,
+            'ai_answer'     => $payload['ai_answer'] ?? null,
+            'status'        => (string) ($payload['status'] ?? 'error'),
+            'error_message' => $payload['error_message'] ?? null,
+            'provider'      => $payload['provider'] ?? null,
+            'model'         => $payload['model'] ?? null,
+            'retry_count'   => (int) ($payload['retry_count'] ?? 0),
+            'start_date'    => $payload['start_date'] ?? null,
+            'end_date'      => $payload['end_date'] ?? null,
+            'created_at'    => api_get_utc_datetime(),
+        ]);
+    }
+
+    private static function buildAiAnswerText(array $parsed, float $maxScore): string
+    {
+        $score = isset($parsed['score']) ? (float) $parsed['score'] : 0.0;
+        $feedback = trim((string) ($parsed['feedback'] ?? ''));
+        $parts = [
+            'Score: ' . $score . ' / ' . $maxScore,
+        ];
+
+        if ($feedback !== '') {
+            $parts[] = 'Feedback: ' . $feedback;
+        }
+
+        if (isset($parsed['confidence'])) {
+            $parts[] = 'Confidence: ' . round((float) $parsed['confidence'] * 100) . ' %';
+        }
+
+        return implode("\n", $parts);
+    }
 
     private static function buildPrompt(
         array $cfg,
         string $question,
         string $answer,
         float $maxScore,
-        string $expectedAnswer = ''
+        string $expectedAnswer = '',
+        string $promptType = 'standard',
+        string $questionPromptTemplate = ''
     ): string {
-        $defaultTpl = "Anda adalah evaluator esai akademik yang ketat dan objektif.
+                $defaultTpl = "Anda adalah evaluator esai akademik yang ketat dan objektif.
 
 SOAL:
 {question_text}
@@ -796,10 +1021,10 @@ JAWABAN SISWA:
 {student_answer}
 
 LANGKAH EVALUASI:
-1. Ekstrak semua ide pokok dari Jawaban Ekspektasi.
-2. Periksa satu per satu apakah ide tersebut ada di Jawaban Siswa dengan logika dan makna yang BENAR.
-3. Jika siswa menyebut kata kunci tapi logikanya salah atau terbalik, JANGAN beri poin.
-4. Hitung persentase poin yang terpenuhi, lalu kalikan dengan {max_score}.
+1. Identifikasi ide pokok dari Jawaban Ekspektasi.
+2. Identifikasi ide pokok dari Jawaban Siswa.
+3. Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi. Perhatikan struktur makna dan logika kalimatnya, BUKAN hanya keberadaan kata kunci. Jika siswa merangkai kata kunci dengan logika yang salah atau terbalik, berikan penalti yang besar.
+4. Tentukan skor akhir (0-100) berdasarkan seberapa banyak informasi yang cocok dan logis.
 
 RUBRIK SKOR:
 - 100%: Semua ide pokok ada, logika benar, penjelasan lengkap.
@@ -810,11 +1035,9 @@ RUBRIK SKOR:
 
 OUTPUT wajib JSON dengan SEMUA field berikut (jangan ada yang dilewati):
 {
-  \"confidence\": <nilai 0.0-1.0, WAJIB diisi>,
-  \"score\": <angka 0-{max_score}>,
-  \"reasoning\": \"<ringkasan evaluasi: poin apa yang terpenuhi dan tidak>\",
-  \"feedback\": \"<komentar konstruktif untuk siswa>\",
-  \"missing_points\": [\"<poin ekspektasi yang tidak dijawab siswa>\"]
+    \"confidence\": <nilai 0.0-1.0, WAJIB diisi>,
+    \"score\": <angka 0-{max_score}>,
+    \"feedback\": \"<komentar konstruktif untuk siswa, serta alasan skor yang diberikan, dan saran perbaikan>\"
 }
 
 Aturan confidence:
@@ -825,7 +1048,14 @@ Aturan confidence:
 
 PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
-        $tpl  = $cfg['prompt_template'] ?? $defaultTpl;
+        $promptTemplates = self::getPromptTemplates();
+        if ($questionPromptTemplate !== '') {
+            $tpl = $questionPromptTemplate;
+        } elseif ($promptType === 'custom') {
+            $tpl = $questionPromptTemplate ?: ($cfg['prompt_template'] ?? $defaultTpl);
+        } else {
+            $tpl = $promptTemplates[$promptType] ?? $promptTemplates['standard'];
+        }
 
         // Support semua format placeholder
         $repl = [
@@ -841,69 +1071,331 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
             '{max_score}'         => $maxScore,
         ];
 
-        return strtr($tpl, $repl);
+        $resolvedPrompt = strtr($tpl, $repl);
+
+        $resolvedPrompt .= "\n\nATURAN SKALA NILAI WAJIB:\n"
+            . "- Field score HARUS berupa nilai akhir pada skala soal 0-{$maxScore}.\n"
+            . "- JANGAN mengembalikan skor persen 0-100 kecuali max_score soal memang 100.\n"
+            . "- Jika penilaian internal memakai persen, konversi dulu: score = (persentase / 100) * {$maxScore}.\n"
+            . "- Contoh: jika max_score 10 dan kualitas jawaban 85%, score harus 8.5, bukan 85.\n"
+            . "- Contoh: jika max_score 5 dan kualitas jawaban 85%, score harus 4.25, bukan 85 atau 8.5.";
+
+        return $resolvedPrompt;
     }
 
-    private static function callProvider(array $cfg, string $prompt): string
+    private static function getPromptTemplates(): array
     {
-        $provider    = strtolower($cfg['provider'] ?? 'gemini');
-        $endpoint    = $cfg['endpoint'] ?? '';
-        $apiKey      = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
-        $temperature = $cfg['temperature'] ?? 0.2;
-        $maxTokens   = $cfg['max_output_tokens'] ?? 512;
+        return [
+                        'standard' => 'Anda adalah evaluator esai akademik yang ketat dan objektif.
 
-        if (!$endpoint || !$apiKey) {
-            throw new Exception('AI endpoint or API key not configured');
+SOAL:
+{question_text}
+
+JAWABAN EKSPEKTASI (kunci jawaban):
+{expected_answer}
+
+JAWABAN SISWA:
+{student_answer}
+
+LANGKAH EVALUASI:
+1. Identifikasi ide pokok dari Jawaban Ekspektasi.
+2. Identifikasi ide pokok dari Jawaban Siswa.
+3. Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi. Perhatikan struktur makna dan logika kalimatnya, BUKAN hanya keberadaan kata kunci. Jika siswa merangkai kata kunci dengan logika yang salah atau terbalik, berikan penalti yang besar.
+4. Tentukan skor akhir (0-100) berdasarkan seberapa banyak informasi yang cocok dan logis.
+
+RUBRIK SKOR:
+- 100%: Semua ide pokok ada, logika benar, penjelasan lengkap.
+- 75%: Sebagian besar ide pokok ada dan logika benar, ada 1-2 poin minor yang kurang.
+- 50%: Hanya setengah ide pokok yang benar, atau ada kekeliruan logika signifikan.
+- 25%: Hanya sedikit poin relevan, banyak yang salah atau tidak ada.
+- 0%: Jawaban tidak relevan, kosong, atau logika sepenuhnya terbalik.
+
+OUTPUT wajib JSON dengan SEMUA field berikut (jangan ada yang dilewati):
+{
+    "confidence": <nilai 0.0-1.0, WAJIB diisi>,
+    "score": <angka 0-{max_score}>,
+    "feedback": "<komentar konstruktif untuk siswa, serta alasan skor yang diberikan, dan saran perbaikan>"
+}
+
+Aturan confidence:
+- 0.9-1.0: Jawaban SANGAT jelas benar atau SANGAT jelas salah
+- 0.6-0.8: Jawaban cukup jelas tapi ada ambiguitas minor
+- 0.3-0.5: Jawaban ambigu, bisa diinterpretasi dua cara
+- 0.0-0.2: Sangat tidak yakin, jawaban ekspektasi tidak jelas
+
+PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.',
+            'concept_strict' => 'Anda adalah sistem penilai esai akademik yang fokus murni pada kebenaran konsep faktual.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Fokus HANYA pada kebenaran fakta, logika, dan kata kunci yang ada di Jawaban Siswa dibandingkan Jawaban Ekspektasi. ABAIKAN kesalahan ejaan (typo), tata bahasa, atau struktur kalimat yang buruk. Jika inti maknanya benar dan mencakup poin ekspektasi, berikan nilai maksimal.
+
+Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat poin mana yang benar atau salah",
+  "confidence": decimal
+}',
+            'partial_credit' => 'Anda adalah sistem penilai esai akademik yang sangat analitis.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Pecah Jawaban Ekspektasi menjadi beberapa poin inti secara internal. Periksa berapa banyak poin inti tersebut yang berhasil dijawab oleh siswa. Berikan nilai secara proporsional (parsial). Jika siswa hanya menjawab separuh poin dengan benar, berikan nilai sekitar setengah dari skor maksimal.
+
+Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat poin apa yang berhasil dan gagal dijawab siswa",
+  "confidence": decimal
+}',
+            'strict_keyword' => 'Anda adalah asisten penilai ujian yang sangat ketat, kaku, dan deterministik.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi:
+Evaluasi Jawaban Siswa secara ketat berdasarkan informasi yang ADA di Jawaban Ekspektasi. Jika Jawaban Siswa melenceng, mengandung informasi yang salah, atau tidak memuat elemen kunci dari Jawaban Ekspektasi, berikan penalti skor yang besar. Jangan berasumsi.
+
+Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "penjelasan singkat kesalahan fatal atau kekurangan jawaban siswa",
+  "confidence": decimal
+}',
+            'step_by_step' => 'Anda adalah evaluator esai akademik tingkat lanjut.
+
+Soal:
+{question_text}
+
+Jawaban Ekspektasi:
+{expected_answer}
+
+Jawaban Siswa:
+{student_answer}
+
+Instruksi Evaluasi:
+1. Identifikasi ide pokok dari Jawaban Ekspektasi.
+2. Identifikasi ide pokok dari Jawaban Siswa.
+3. Bandingkan secara langsung apakah ide siswa sejajar dengan ekspektasi.
+4. Tentukan skor akhir (0-{max_score}) berdasarkan seberapa banyak informasi yang cocok.
+
+Nilai 0-{max_score} dan beri output JSON dan untuk confidence score 0-1 dengan format berikut:
+
+{
+  "score": number,
+  "reasoning": "langkah-langkah evaluasi singkat Anda hingga mencapai skor ini",
+  "confidence": decimal
+}',
+        ];
+    }
+
+    private static function jsonOnlyPrompt(string $prompt, float $maxScore): string
+    {
+        return "Return ONLY compact JSON {\"score\": <number 0-$maxScore>, \"feedback\": \"text\", \"confidence\": <decimal 0-1>}. "
+            . "The score must already be converted to the question maximum score, not a percentage unless the maximum score is 100.\n\n"
+            . $prompt;
+    }
+
+    private static function extractProviderText(array $json): ?string
+    {
+        // Gemini
+        if (isset($json['candidates']) && is_array($json['candidates'])) {
+            $partsText = [];
+            foreach ($json['candidates'] as $candidate) {
+                if (empty($candidate['content']['parts']) || !is_array($candidate['content']['parts'])) {
+                    continue;
+                }
+                foreach ($candidate['content']['parts'] as $part) {
+                    if (isset($part['text']) && is_string($part['text'])) {
+                        $partsText[] = $part['text'];
+                    }
+                }
+            }
+            if (!empty($partsText)) {
+                return implode("\n", $partsText);
+            }
         }
 
+        // OpenAI / DeepSeek style
+        if (isset($json['choices'][0]['message']['content'])) {
+            $content = $json['choices'][0]['message']['content'];
+            if (is_string($content)) {
+                return $content;
+            }
+            if (is_array($content)) {
+                $partsText = [];
+                foreach ($content as $part) {
+                    if (isset($part['text']) && is_string($part['text'])) {
+                        $partsText[] = $part['text'];
+                    }
+                }
+                if (!empty($partsText)) {
+                    return implode("\n", $partsText);
+                }
+            }
+        }
+
+        if (isset($json['choices'][0]['text']) && is_string($json['choices'][0]['text'])) {
+            return $json['choices'][0]['text'];
+        }
+
+        // Claude style
+        if (isset($json['content']) && is_array($json['content'])) {
+            $partsText = [];
+            foreach ($json['content'] as $part) {
+                if (isset($part['text']) && is_string($part['text'])) {
+                    $partsText[] = $part['text'];
+                }
+            }
+            if (!empty($partsText)) {
+                return implode("\n", $partsText);
+            }
+        }
+
+        return null;
+    }
+
+    private static function callProvider(array $cfg, string $prompt, float $maxScore): string
+    {
+        $provider = self::normalizeProvider((string) ($cfg['provider'] ?? 'gemini'));
+        $model = trim((string) ($cfg['model'] ?? ''));
+        if ($model === '') {
+            $model = self::defaultModel($provider);
+        }
+
+        $endpoint = trim((string) ($cfg['endpoint'] ?? ''));
+        if ($endpoint === '') {
+            $endpoint = self::defaultEndpoint($provider, $model);
+        }
+
+        $apiKey = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
+        $temperature = $cfg['temperature'] ?? 0.2;
+        $maxTokens = (int) ($cfg['max_output_tokens'] ?? 512);
+
+        if (!$endpoint) {
+            throw new Exception('AI endpoint not configured');
+        }
+
+        // Sama seperti Gemini: semua provider dipaksa JSON-only
+        $prompt = self::jsonOnlyPrompt($prompt, $maxScore);
+
         $headers = [];
-        $body    = '';
+        $body = '';
 
         switch ($provider) {
             case 'openai':
+            case 'deepseek':
+            case 'custom':
+                if (!$apiKey) {
+                    throw new Exception('AI API key not configured');
+                }
+
                 $headers = [
                     'Content-Type: application/json',
                     'Authorization: Bearer ' . $apiKey,
                 ];
+
                 $body = json_encode([
-                    'model'       => $cfg['model'] ?? 'gpt-4o-mini',
+                    'model'       => $model,
                     'temperature' => $temperature,
                     'max_tokens'  => $maxTokens,
                     'messages'    => [
                         ['role' => 'system', 'content' => 'You are an academic essay evaluator. Respond in JSON only.'],
                         ['role' => 'user',   'content' => $prompt],
                     ],
-                ]);
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 break;
 
             case 'claude':
+                if (!$apiKey) {
+                    throw new Exception('AI API key not configured');
+                }
+
                 $headers = [
                     'Content-Type: application/json',
                     'x-api-key: ' . $apiKey,
                     'anthropic-version: 2023-06-01',
                 ];
+
                 $body = json_encode([
-                    'model'       => $cfg['model'] ?? 'claude-3-haiku-20240307',
+                    'model'       => $model,
                     'max_tokens'  => $maxTokens,
                     'temperature' => $temperature,
-                    'messages'    => [['role' => 'user', 'content' => $prompt]],
-                ]);
+                    'messages'    => [
+                        ['role' => 'user', 'content' => $prompt],
+                    ],
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                break;
+
+            case 'ollama':
+                $headers = ['Content-Type: application/json'];
+
+                $body = json_encode([
+                    'model'       => $model,
+                    'temperature' => $temperature,
+                    'messages'    => [
+                        ['role' => 'system', 'content' => 'You are an academic essay evaluator. Respond in JSON only.'],
+                        ['role' => 'user',   'content' => $prompt],
+                    ],
+                    'stream'      => false,
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 break;
 
             case 'gemini':
             default:
+                if (!$apiKey) {
+                    throw new Exception('AI API key not configured');
+                }
+
                 $headers = ['Content-Type: application/json'];
+                $maxTokens = max(512, $maxTokens);
+
+                $thinkingBudget = isset($cfg['thinking_budget'])
+                    ? max(0, (int) $cfg['thinking_budget'])
+                    : 0;
+
                 if (false === strpos($endpoint, 'key=')) {
                     $endpoint .= (strpos($endpoint, '?') === false ? '?' : '&') . 'key=' . $apiKey;
                 }
-                $prompt = "Return ONLY compact JSON {\"score\": <number>, \"feedback\": \"text\", \"confidence\": <decimal>}. No explanation outside JSON.\n\n" . $prompt;
-                $body   = json_encode([
-                    'contents'         => [['role' => 'user', 'parts' => [['text' => $prompt]]]],
-                    'generationConfig' => [
-                        'temperature'     => (float) $temperature,
-                        'maxOutputTokens' => (int) $maxTokens,
+
+                $body = json_encode([
+                    'contents' => [
+                        ['role' => 'user', 'parts' => [['text' => $prompt]]],
                     ],
-                ]);
+                    'generationConfig' => [
+                        'temperature'      => (float) $temperature,
+                        'maxOutputTokens'  => (int) $maxTokens,
+                        'responseMimeType' => 'application/json',
+                        'thinkingConfig'   => [
+                            'thinkingBudget' => $thinkingBudget,
+                        ],
+                    ],
+                ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
                 break;
         }
 
@@ -946,8 +1438,11 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
             ];
         }
 
-        $provider = strtolower($cfg['provider'] ?? 'gemini');
-        $endpoint = $cfg['endpoint'] ?? '';
+        $provider = self::normalizeProvider((string) ($cfg['provider'] ?? 'gemini'));
+        $endpoint = trim((string) ($cfg['endpoint'] ?? ''));
+        if ($endpoint === '') {
+            $endpoint = self::defaultEndpoint($provider, trim((string) ($cfg['model'] ?? '')));
+        }
         $apiKey   = $cfg['api_key'] ?: getenv('CHAMILO_AI_EVAL_API_KEY');
 
         if (!$endpoint || !$apiKey) {
@@ -994,70 +1489,75 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
 
     private static function parseAiResult(string $raw, float $maxScore): array
     {
-        $score    = null;
+        $score = null;
         $feedback = '';
-        $empty    = false;
-        $json     = json_decode($raw, true);
+        $empty = false;
         $confidence = null;
 
+        $json = json_decode($raw, true);
+
+        // 🔥 HANDLE OLLAMA FORMAT
+        if (is_array($json) && isset($json['message']['content'])) {
+            $inner = $json['message']['content'];
+
+            if (is_string($inner)) {
+                $decodedInner = json_decode($inner, true);
+
+                if (is_array($decodedInner)) {
+                    $json = $decodedInner; // replace jadi JSON asli
+                }
+            }
+        }
+
         if (is_array($json)) {
-            // Handle Gemini nested response
-            if (isset($json['candidates'][0]['content']['parts'][0]['text'])) {
-                $inner  = preg_replace('/```json\s*|```\s*$/', '', $json['candidates'][0]['content']['parts'][0]['text']);
-                $parsed = json_decode(trim($inner), true);
+            $innerText = self::extractProviderText($json);
+            if ($innerText !== null) {
+                $parsed = self::decodeJsonFromText($innerText);
                 if (is_array($parsed)) {
                     $json = $parsed;
-                } elseif (preg_match('/\{[^{}]*"score"[^{}]*\}/', trim($inner), $m)) {
-                    $json = json_decode($m[0], true) ?: $json;
                 }
             }
 
             if (isset($json['score'])) {
-                $score = max(0.0, min((float) $maxScore, (float) $json['score']));
+                $score = self::normalizeAiScore((float) $json['score'], $maxScore);
             }
-            // Support field feedback, reasoning, missing_points
+
             $feedbackParts = [];
             if (isset($json['reasoning'])) {
                 $feedbackParts[] = (string) $json['reasoning'];
             } elseif (isset($json['feedback'])) {
                 $feedbackParts[] = (string) $json['feedback'];
             }
-            // Gabungkan feedback + reasoning jika keduanya ada
+
             if (isset($json['feedback']) && isset($json['reasoning']) && $json['feedback'] !== $json['reasoning']) {
                 $feedbackParts = [(string) $json['feedback']];
             }
-            // Tambahkan missing_points ke feedback
+
             if (!empty($json['missing_points']) && is_array($json['missing_points'])) {
                 $missing = array_filter($json['missing_points']);
                 if (!empty($missing)) {
                     $feedbackParts[] = "Poin yang belum terjawab: " . implode("; ", $missing);
                 }
             }
-            // Tambahkan confidence ke feedback jika ada — TIDAK dimasukkan ke feedbackParts
-            // karena sudah ditampilkan terpisah via confidence_score di exercise_show
+
             if (isset($json['confidence'])) {
                 $confidence = (float) $json['confidence'];
             }
+
             if (!empty($feedbackParts)) {
                 $feedback = implode("\n", $feedbackParts);
             }
-
-            if (!isset($json['score']) && isset($json['candidates'])) {
-                $empty = true;
-            }
         }
 
-        // Fallback regex score
         if ($score === null) {
-            if (preg_match('/score\s*[:=]\s*(\d+(?:\.\d+)?)/i', $raw, $m)) {
-                $score = max(0.0, min((float) $maxScore, (float) $m[1]));
+            if (preg_match('/["\']?score["\']?\s*[:=]\s*(-?\d+(?:\.\d+)?)/i', $raw, $m)) {
+                $score = self::normalizeAiScore((float) $m[1], $maxScore);
             } else {
                 $score = 0.0;
                 $empty = true;
             }
         }
 
-        // Fallback regex confidence jika JSON terpotong
         if ($confidence === null) {
             if (preg_match('/"confidence"\s*:\s*([0-9.]+)/i', $raw, $m)) {
                 $confidence = max(0.0, min(1.0, (float) $m[1]));
@@ -1074,6 +1574,75 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
             'confidence' => $confidence,
             'empty'      => $empty,
         ];
+    }
+
+    private static function normalizeAiScore(float $rawScore, float $maxScore): float
+    {
+        $maxScore = (float) $maxScore;
+        if ($maxScore <= 0) {
+            return max(0.0, round($rawScore, 2));
+        }
+
+        $score = $rawScore;
+
+        if ($rawScore > $maxScore) {
+            if ($rawScore <= 10.0) {
+                // AI sometimes returns a 0-10 grade even when the question uses another scale.
+                $score = ($rawScore / 10.0) * $maxScore;
+            } elseif ($rawScore <= 100.0) {
+                // AI sometimes returns a percentage such as 85 for an 85% answer.
+                $score = ($rawScore / 100.0) * $maxScore;
+            }
+        } elseif ($maxScore >= 50.0 && $rawScore <= 10.0 && floor($rawScore) != $rawScore) {
+            // For 100-point questions, 8.5 is usually the model using a 0-10 scale.
+            $score = ($rawScore / 10.0) * $maxScore;
+        }
+
+        return round(max(0.0, min($maxScore, $score)), 2);
+    }
+
+    private static function decodeJsonFromText(string $text): ?array
+    {
+        $clean = trim($text);
+        if ($clean === '') {
+            return null;
+        }
+
+        $clean = preg_replace('/```(?:json)?/i', '', $clean);
+        $clean = trim($clean);
+
+        $decoded = json_decode($clean, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        $start = null;
+        $depth = 0;
+        $len = strlen($clean);
+
+        for ($i = 0; $i < $len; $i++) {
+            $char = $clean[$i];
+            if ($char === '{') {
+                if ($depth === 0) {
+                    $start = $i;
+                }
+                $depth++;
+            } elseif ($char === '}') {
+                if ($depth > 0) {
+                    $depth--;
+                    if ($depth === 0 && $start !== null) {
+                        $chunk = substr($clean, $start, $i - $start + 1);
+                        $decoded = json_decode($chunk, true);
+                        if (is_array($decoded)) {
+                            return $decoded;
+                        }
+                        $start = null;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     private static function isTransientError(string $message): bool
@@ -1114,8 +1683,92 @@ PENTING: confidence HARUS selalu ada di output JSON, tidak boleh dilewati.";
         return min($maxDelay, $delay);
     }
 
+    private static function getMaxRetries(array $cfg): int
+    {
+        if (isset($cfg['max_retry_count'])) {
+            return max(0, (int) $cfg['max_retry_count']);
+        }
+
+        if (isset($cfg['max_retries'])) {
+            return max(0, (int) $cfg['max_retries']);
+        }
+
+        return 0;
+    }
+
     private static function utcNowPlusSeconds(int $seconds): string
     {
         return gmdate('Y-m-d H:i:s', time() + max(0, $seconds));
+    }
+
+    private static function scheduleBackgroundWorker(): void
+    {
+        if (self::$backgroundWorkerScheduled || PHP_SAPI === 'cli') {
+            return;
+        }
+
+        self::$backgroundWorkerScheduled = true;
+
+        if (function_exists('ignore_user_abort')) {
+            @ignore_user_abort(true);
+        }
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
+
+        if (function_exists('session_status') && PHP_SESSION_ACTIVE === session_status()) {
+            @session_write_close();
+        }
+
+        register_shutdown_function([self::class, 'triggerBackgroundWorker']);
+    }
+
+    public static function startBackgroundWorker(): bool
+    {
+        self::triggerBackgroundWorker();
+
+        return true;
+    }
+
+    private static function triggerBackgroundWorker(): void
+    {
+        if (self::$backgroundWorkerTriggered || PHP_SAPI === 'cli') {
+            return;
+        }
+
+        self::$backgroundWorkerTriggered = true;
+
+        $workerPath = api_get_path(WEB_CODE_PATH) . 'cron/ai_evaluation_process.php?source=queue';
+        if (preg_match('#^https?://#i', $workerPath)) {
+            $workerUrl = $workerPath;
+        } else {
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $host = $_SERVER['HTTP_HOST'] ?? ($_SERVER['SERVER_NAME'] ?? 'localhost');
+            $workerUrl = $scheme . '://' . $host . $workerPath;
+        }
+
+        $parts = parse_url($workerUrl);
+
+        if (empty($parts['host']) || empty($parts['path'])) {
+            return;
+        }
+
+        $scheme = strtolower($parts['scheme'] ?? 'http');
+        $host = $parts['host'];
+        $port = isset($parts['port'])
+            ? (int) $parts['port']
+            : ('https' === $scheme ? 443 : 80);
+        $path = $parts['path'] . (isset($parts['query']) ? '?' . $parts['query'] : '');
+        $target = ('https' === $scheme ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+
+        $socket = @stream_socket_client($target, $errno, $errstr, 1, STREAM_CLIENT_CONNECT);
+        if (false === $socket) {
+            return;
+        }
+
+        stream_set_timeout($socket, 1);
+        fwrite($socket, "GET {$path} HTTP/1.1\r\nHost: {$host}\r\nConnection: Close\r\n\r\n");
+        fclose($socket);
     }
 }

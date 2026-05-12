@@ -75,7 +75,7 @@ foreach ($result as $track) {
                         $aiStatus = AiEvaluationLib::getStatus($track['id'], $questionId);
                         if (!$aiStatus) {
                             // No AI evaluation found, queue it
-                            AiEvaluationLib::queue($track['id'], $questionId, $track['user_id'], $question->weighting);
+                            AiEvaluationLib::queue($track['id'], $questionId, $track['user_id']);
                             $totalQueuedCount++;
                         }
                     }

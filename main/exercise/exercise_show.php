@@ -639,12 +639,7 @@ foreach ($questionList as $questionId) {
                 require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
 
                 // Daftarkan soal ke queue jika belum ada
-                AiEvaluationLib::queue($id, $questionId, $student_id, (float) $questionWeighting);
-
-                // Process pending jika ada (max 2 untuk avoid timeout)
-                for ($i = 0; $i < 2; $i++) {
-                    if (!AiEvaluationLib::processOne()) break;
-                }
+                AiEvaluationLib::queue($id, $questionId, $student_id);
 
                 $aiTbl = Database::get_main_table('ai_evaluation_queue');
                 $aiRes = Database::query(

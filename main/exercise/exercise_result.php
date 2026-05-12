@@ -278,16 +278,7 @@ if (!empty($aiCfg['enabled'])) {
             if (!Database::num_rows($res)) { continue; }
             $a = Database::fetch_array($res, 'ASSOC');
             if (!empty($a['teacher_comment']) || (float)$a['marks'] > 0) { continue; }
-            AiEvaluationLib::queue($exeId, $qId, $exercise_stat_info['exe_user_id'], (float)$question->weighting);
-        }
-    }
-
-    // Process pending AI evaluations immediately (untuk avoid stuck di pending)
-    if (!empty($aiCfg['enabled'])) {
-        $maxAttempts = 3; // Process maksimal 3 items untuk avoid timeout
-        for ($i = 0; $i < $maxAttempts; $i++) {
-            $processed = AiEvaluationLib::processOne();
-            if (!$processed) break; // No more pending items
+            AiEvaluationLib::queue($exeId, $qId, $exercise_stat_info['exe_user_id']);
         }
     }
 }

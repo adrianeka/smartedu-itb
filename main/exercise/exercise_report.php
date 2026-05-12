@@ -37,6 +37,7 @@ if ($limitTeacherAccess && !api_is_platform_admin()) {
 }
 
 require_once 'hotpotatoes.lib.php';
+require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
 
 $_course = api_get_course_info();
 
@@ -167,6 +168,14 @@ if (
     && isset($_POST['ai_eval_process_queue'])
     && (api_is_platform_admin() || api_is_course_admin() || api_is_course_tutor() || api_is_session_general_coach())
 ) {
+    @ignore_user_abort(true);
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(0);
+    }
+    if (function_exists('session_status') && PHP_SESSION_ACTIVE === session_status()) {
+        @session_write_close();
+    }
+
     require_once api_get_path(SYS_PLUGIN_PATH).'ai_evaluation/lib/AiEvaluationLib.php';
     $queueTable = Database::get_main_table(AiEvaluationLib::TABLE);
     $exerciseIdInt = (int) $exercise_id;
@@ -223,59 +232,29 @@ if (
         exit;
     }
 
-    $batchSize = $isAsyncRequest ? 5 : 100;
-    $processed = AiEvaluationLib::processBatch($batchSize, true);
+    $started = AiEvaluationLib::startBackgroundWorker();
 
     if ($isAsyncRequest) {
-        $remainingCountRes = Database::query(
-            "SELECT COUNT(*) AS c
-             FROM $queueTable q
-             INNER JOIN $TBL_TRACK_EXERCISES te ON te.exe_id = q.exe_id
-             WHERE te.exe_exo_id = $exerciseIdInt
-               AND q.status = 'pending'
-               AND (q.next_attempt_at IS NULL OR q.next_attempt_at <= UTC_TIMESTAMP())"
-        );
-        $remainingCountRow = Database::fetch_array($remainingCountRes, 'ASSOC');
-        $remainingPending = (int) ($remainingCountRow['c'] ?? 0);
-
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode([
-            'success' => true,
-            'processed' => $processed,
+            'success' => $started,
+            'processed' => 0,
             'total_pending' => $totalPending,
-            'remaining_pending' => $remainingPending,
-            'message' => $processed > 0
-                ? 'Queue AI berhasil diproses: '.$processed.' item dalam batch ini.'
-                : 'Tidak ada queue AI yang bisa diproses.',
+            'remaining_pending' => $totalPending,
+            'message' => $started
+                ? 'Worker AI dimulai di background.'
+                : 'Gagal memulai worker AI background.',
         ]);
         exit;
     }
 
-    $afterStatsRes = Database::query(
-        "SELECT q.id, q.exe_id, q.question_id, q.student_id, q.status, q.provider, q.requested_at, q.started_at, q.completed_at, q.next_attempt_at, q.last_error_at, q.ai_score, q.confidence_score, q.error_message, LEFT(q.raw_response, 500) AS raw_response_excerpt
-         FROM $queueTable q
-         INNER JOIN $TBL_TRACK_EXERCISES te ON te.exe_id = q.exe_id
-         WHERE te.exe_exo_id = $exerciseIdInt
-         ORDER BY q.id DESC
-         LIMIT 10"
-    );
-    $afterSummaryRes = Database::query(
-        "SELECT q.status, COUNT(*) AS c
-         FROM $queueTable q
-         INNER JOIN $TBL_TRACK_EXERCISES te ON te.exe_id = q.exe_id
-         WHERE te.exe_exo_id = $exerciseIdInt
-         GROUP BY q.status"
-    );
-    $afterStats = [];
-    while ($afterRow = Database::fetch_array($afterSummaryRes, 'ASSOC')) {
-        $afterStats[$afterRow['status']] = (int) $afterRow['c'];
-    }
+    $message = $started
+        ? 'Worker AI dimulai di background.'
+        : 'Gagal memulai worker AI background.';
     Display::addFlash(
         Display::return_message(
-            $processed > 0
-                ? 'Queue AI berhasil diproses: '.$processed.' item.'
-                : 'Tidak ada queue AI yang bisa diproses.',
-            $processed > 0 ? 'confirm' : 'warning',
+            $message,
+            $started ? 'confirm' : 'warning',
             false
         )
     );
@@ -716,6 +695,77 @@ if (($is_allowedToEdit || $is_tutor || api_is_coach()) &&
 
 Display::display_header($nameTools);
 
+if ($aiEvaluationEnabled && !empty($exercise_id)) {
+    $aiQueueTable = Database::get_main_table(AiEvaluationLib::TABLE);
+    $reviewRes = Database::query(
+        "SELECT q.exe_id, q.question_id, q.student_id, q.confidence_score, q.ai_score
+         FROM $aiQueueTable q
+         INNER JOIN $TBL_TRACK_EXERCISES te ON te.exe_id = q.exe_id
+         WHERE te.exe_exo_id = $exercise_id
+           AND q.status = 'completed'
+           AND q.confidence_score IS NOT NULL
+           AND q.confidence_score < 0.8
+         ORDER BY q.completed_at DESC, q.id DESC
+         LIMIT 10"
+    );
+
+    $mandatoryReviewItems = [];
+    $optionalReviewItems = [];
+    while ($reviewRow = Database::fetch_array($reviewRes, 'ASSOC')) {
+        $studentInfo = api_get_user_info((int) $reviewRow['student_id']);
+        $studentName = !empty($studentInfo['complete_name_with_username'])
+            ? $studentInfo['complete_name_with_username']
+            : ('User #' . (int) $reviewRow['student_id']);
+
+        $questionTitle = sprintf('Question #%d', (int) $reviewRow['question_id']);
+        $questionObj = Question::read((int) $reviewRow['question_id'], $_course);
+        if ($questionObj && !empty($questionObj->question)) {
+            $questionTitle = mb_substr(trim(strip_tags((string) $questionObj->question)), 0, 80);
+        }
+
+        $confidencePct = (int) round(((float) $reviewRow['confidence_score']) * 100);
+        $reviewItem = sprintf(
+            '<li><strong>%s</strong> - %s - Confidence %s%%</li>',
+            htmlspecialchars($studentName),
+            htmlspecialchars($questionTitle),
+            htmlspecialchars((string) $confidencePct)
+        );
+
+        if (((float) $reviewRow['confidence_score']) < 0.6) {
+            $mandatoryReviewItems[] = $reviewItem;
+        } else {
+            $optionalReviewItems[] = $reviewItem;
+        }
+    }
+
+    if (!empty($mandatoryReviewItems) || !empty($optionalReviewItems)) {
+        $mandatoryCount = count($mandatoryReviewItems);
+        $optionalCount = count($optionalReviewItems);
+        echo '
+        <div class="panel panel-warning" style="margin-bottom:15px;">
+            <div class="panel-heading" role="tab" id="optional-review-heading">
+                <h4 class="panel-title" style="margin:0;">
+                    <a role="button" data-toggle="collapse" href="#optional-review-body" aria-expanded="false" aria-controls="optional-review-body" style="display:block;text-decoration:none;color:#8a6d3b;">
+                        Review AI
+                        <span style="display:inline-flex;align-items:center;gap:6px;margin-left:8px;vertical-align:middle;">
+                            <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#d9534f;color:#fff;font-size:11px;font-weight:600;line-height:1;">Wajib '.$mandatoryCount.'</span>
+                            <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#f0ad4e;color:#5c4216;font-size:11px;font-weight:600;line-height:1;">Opsional '.$optionalCount.'</span>
+                        </span>
+                        <span class="glyphicon glyphicon-chevron-down pull-right" aria-hidden="true"></span>
+                    </a>
+                </h4>
+            </div>
+            <div id="optional-review-body" class="panel-collapse collapse" role="tabpanel" aria-labelledby="optional-review-heading">
+                <div class="panel-body">
+                    <p style="margin-bottom:8px;"><strong>Wajib review</strong> untuk confidence di bawah 60%.</p>
+                    '.(!empty($mandatoryReviewItems) ? '<div class="alert alert-danger" style="margin-bottom:12px;"><strong>Mandatory Review</strong><ul style="margin:8px 0 0 18px;">'.implode('', $mandatoryReviewItems).'</ul></div>' : '').'
+                    '.(!empty($optionalReviewItems) ? '<div class="alert alert-warning" style="margin-bottom:0;"><strong>Optional Review</strong><ul style="margin:8px 0 0 18px;">'.implode('', $optionalReviewItems).'</ul></div>' : '').'
+                </div>
+            </div>
+        </div>';
+    }
+}
+
 // Clean all results for this test before the selected date
 if (($is_allowedToEdit || $is_tutor || api_is_coach()) &&
     isset($_GET['delete_before_date']) && $locked == false
@@ -1069,91 +1119,33 @@ $gridJs = Display::grid_js(
     {
         var $button = $('#ai-process-queue-btn');
         var $form = $button.closest('form');
-        var processedSoFar = 0;
-        var totalItems = 0;
-        var statusUrl = $form.attr('action');
-
-        function runBatch()
-        {
-            $.ajax({
-                type: 'POST',
-                url: $form.attr('action'),
-                data: $form.serialize() + '&ai_eval_async=1',
-                dataType: 'json'
-            }).done(function (response) {
-                if (!response || response.success === false) {
-                    updateAiProcessModal(response && response.message ? response.message : 'Provider AI offline atau tidak bisa diakses.', true);
-                    $button.prop('disabled', false);
-                    return;
-                }
-
-                if (!totalItems) {
-                    totalItems = parseInt(response.total_pending || 0, 10);
-                }
-
-                processedSoFar = Math.min(
-                    totalItems,
-                    processedSoFar + parseInt(response.processed || 0, 10)
-                );
-                updateAiProcessCounter(processedSoFar, totalItems);
-
-                if (response.processed > 0 && parseInt(response.remaining_pending || 0, 10) > 0) {
-                    updateAiProcessModal('Memproses antrean AI. Mohon tunggu sampai selesai.', false);
-                    window.setTimeout(runBatch, 150);
-                    return;
-                }
-
-                updateAiProcessModal(
-                    totalItems > 0
-                        ? 'Selesai memproses ' + Math.min(processedSoFar, totalItems) + ' dari ' + totalItems + ' item.'
-                        : 'Tidak ada queue AI yang bisa diproses.',
-                    false
-                );
-                window.setTimeout(function () {
-                    window.location.reload();
-                }, 800);
-            }).fail(function () {
-                updateAiProcessModal('Gagal memproses antrean AI. Silakan coba lagi.', true);
-                $button.prop('disabled', false);
-            });
-        }
 
         $button.prop('disabled', true);
-        updateAiProcessModal('Mengecek antrean AI. Mohon tunggu sebentar.', false);
-        $('#ai-process-modal-counter').text('Mengecek total antrean...');
+        updateAiProcessModal('Menjalankan worker AI di background. Mohon tunggu sebentar.', false);
+        $('#ai-process-modal-counter').text('Menyiapkan worker...');
         $('#ai-process-modal').modal('show');
 
-        window.setTimeout(function() {
-            $.ajax({
-                type: 'POST',
-                url: statusUrl,
-                data: $form.serialize() + '&ai_eval_async=1&ai_eval_status_only=1',
-                dataType: 'json'
-            }).done(function (response) {
-                if (!response || response.success === false) {
-                    updateAiProcessModal(response && response.message ? response.message : 'Provider AI offline atau tidak bisa diakses.', true);
-                    $button.prop('disabled', false);
-                    return;
-                }
-
-                totalItems = parseInt(response.total_pending || 0, 10);
-                updateAiProcessCounter(0, totalItems);
-
-                if (totalItems <= 0) {
-                    updateAiProcessModal('Tidak ada queue AI yang bisa diproses.', false);
-                    window.setTimeout(function () {
-                        window.location.reload();
-                    }, 800);
-                    return;
-                }
-
-                updateAiProcessModal('Memproses antrean AI. Mohon tunggu sampai selesai.', false);
-                runBatch();
-            }).fail(function () {
-                updateAiProcessModal('Gagal mengecek antrean AI. Silakan coba lagi.', true);
+        $.ajax({
+            type: 'POST',
+            url: $form.attr('action'),
+            data: $form.serialize() + '&ai_eval_async=1',
+            dataType: 'json'
+        }).done(function (response) {
+            if (!response || response.success === false) {
+                updateAiProcessModal(response && response.message ? response.message : 'Provider AI offline atau tidak bisa diakses.', true);
                 $button.prop('disabled', false);
-            });
-        }, 50);
+                return;
+            }
+
+            updateAiProcessCounter(0, parseInt(response.total_pending || 0, 10));
+            updateAiProcessModal(response.message || 'Worker AI dimulai di background.', false);
+            window.setTimeout(function () {
+                window.location.reload();
+            }, 1200);
+        }).fail(function () {
+            updateAiProcessModal('Gagal memproses antrean AI. Silakan coba lagi.', true);
+            $button.prop('disabled', false);
+        });
     }
 
     $(function() {

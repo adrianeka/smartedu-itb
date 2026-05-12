@@ -25,6 +25,12 @@ if (empty($cfg['enabled'])) {
     exit;
 }
 
+@ignore_user_abort(true);
+if (function_exists('session_status') && PHP_SESSION_ACTIVE === session_status()) {
+    @session_write_close();
+}
+@set_time_limit(0);
+
 AiEvaluationLib::ensureTable();
 $tbl = Database::get_main_table(AiEvaluationLib::TABLE);
 
@@ -36,7 +42,7 @@ if (isset($cliArgs['--status'])) {
     if (!isset($cliArgs['--verbose'])) { exit; }
 }
 
-$processed = 0; $limit = 5;
+$processed = 0;
 
 // Optional debug diagnostics
 if (isset($cliArgs['--debug'])) {
@@ -47,9 +53,11 @@ if (isset($cliArgs['--debug'])) {
     while ($r = Database::fetch_array($pendingRowsRes, 'ASSOC')) { $rows[] = $r; }
     echo 'Debug: Pending rows snapshot: '.(empty($rows)?'none':json_encode($rows))."\n";
 }
-for ($i = 0; $i < $limit; $i++) {
+while (true) {
     $r = AiEvaluationLib::processOne();
-    if (!$r) { break; }
+    if (!$r) {
+        break;
+    }
     $processed++;
 }
 $pending = Database::select('COUNT(*) AS c', $tbl, ['where' => ['status = ?' => ['pending']]]);

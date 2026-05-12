@@ -34,6 +34,8 @@ if ('' !== $keyword) {
         OR answer_text LIKE '$keywordEscaped'
         OR ai_answer LIKE '$keywordEscaped'
         OR error_message LIKE '$keywordEscaped'
+        OR provider LIKE '$keywordEscaped'
+        OR model LIKE '$keywordEscaped'
         OR CAST(exe_id AS CHAR) LIKE '$keywordEscaped'
         OR CAST(question_id AS CHAR) LIKE '$keywordEscaped'
     )";
@@ -97,16 +99,21 @@ function aiEvaluationLogFormatText(?string $value, int $length = 260): string
 function aiEvaluationLogStatusBadge(string $status): string
 {
     $map = [
-        'completed' => ['success', 'Completed'],
-        'error' => ['danger', 'Error'],
-        'retry' => ['warning', 'Retry'],
-        'pending' => ['info', 'Pending'],
-        'running' => ['primary', 'Running'],
+        'completed' => ['#2e7d32', 'Completed'],
+        'error' => ['#c62828', 'Error'],
+        'retry' => ['#ef6c00', 'Retry'],
+        'pending' => ['#0277bd', 'Pending'],
+        'running' => ['#1565c0', 'Running'],
+        'flagged' => ['#6a1b9a', 'Flagged'],
     ];
 
-    [$class, $label] = $map[$status] ?? ['default', ucfirst($status)];
+    [$color, $label] = $map[$status] ?? ['#616161', ucfirst($status)];
 
-    return '<span class="badge badge-' . $class . '">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</span>';
+    return '<span class="badge" style="display:inline-block;padding:4px 8px;border-radius:10px;background-color:'
+        . $color
+        . ';color:#fff;line-height:1.2;">'
+        . htmlspecialchars($label, ENT_QUOTES, 'UTF-8')
+        . '</span>';
 }
 
 function aiEvaluationLogFormatWib(?string $value): string
@@ -184,12 +191,14 @@ echo '<th>Answer</th>';
 echo '<th style="width:150px;">Start Date</th>';
 echo '<th style="width:150px;">End Date</th>';
 echo '<th>AI Answer</th>';
+echo '<th style="width:120px;">Provider</th>';
+echo '<th style="width:170px;">Model</th>';
 echo '<th style="width:110px;">Status</th>';
 echo '<th>Error Message</th>';
 echo '</tr></thead><tbody>';
 
 if (empty($rows)) {
-    echo '<tr><td colspan="10" class="text-center">No logs found.</td></tr>';
+    echo '<tr><td colspan="12" class="text-center">No logs found.</td></tr>';
 } else {
     foreach ($rows as $index => $row) {
         $rowNumber = $offset + $index + 1;
@@ -204,6 +213,8 @@ if (empty($rows)) {
         echo '<td>' . aiEvaluationLogFormatWib($row['start_date'] ?? '') . '</td>';
         echo '<td>' . aiEvaluationLogFormatWib($row['end_date'] ?? '') . '</td>';
         echo '<td style="min-width:240px;">' . aiEvaluationLogFormatText($row['ai_answer'] ?? '') . '</td>';
+        echo '<td>' . aiEvaluationLogFormatText($row['provider'] ?? '', 80) . '</td>';
+        echo '<td>' . aiEvaluationLogFormatText($row['model'] ?? '', 120) . '</td>';
         echo '<td>' . aiEvaluationLogStatusBadge((string) ($row['status'] ?? '')) . '</td>';
         echo '<td style="min-width:220px;">' . aiEvaluationLogFormatText($row['error_message'] ?? '') . '</td>';
         echo '</tr>';
