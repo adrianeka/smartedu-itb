@@ -292,6 +292,11 @@ class AiEvaluationPlugin extends Plugin
         return $instance ?? ($instance = new self());
     }
 
+    public function get_name(): string
+    {
+        return self::NAME;
+    }
+
     public function get_info(): array
     {
         $info = parent::get_info();
@@ -537,6 +542,8 @@ HTML;
     {
         require_once __DIR__ . '/install.php';
     }
+
+
 
     public function uninstall(): void
     {
